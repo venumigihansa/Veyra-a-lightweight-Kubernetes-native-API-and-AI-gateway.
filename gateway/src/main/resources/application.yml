@@ -1,0 +1,53 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: api-gateway
+
+gateway:
+  backends:
+    - id: orders-service
+      base-uri: http://localhost:8081/orders
+      connect-timeout: 2s
+      response-timeout: 5s
+    - id: products-service
+      base-uri: http://localhost:8082/products
+      connect-timeout: 2s
+      response-timeout: 5s
+    - id: notifications-service
+      base-uri: ws://localhost:8082/ws/echo
+      connect-timeout: 2s
+      response-timeout: 5s
+
+  routes:
+    - id: orders-route
+      protocol: HTTP
+      path-prefix: /api/orders
+      methods: [GET, POST]
+      backend-id: orders-service
+      strip-prefix: true
+      priority: 100
+      max-request-bytes: 1048576
+      request-headers: [accept, accept-language, content-type, user-agent, x-request-id]
+      response-headers: [content-type, cache-control, location, x-service-version]
+    - id: products-route
+      protocol: HTTP
+      path-prefix: /api/products
+      methods: [GET]
+      backend-id: products-service
+      strip-prefix: true
+      priority: 100
+      max-request-bytes: 1048576
+      request-headers: [accept, accept-language, content-type, user-agent, x-request-id]
+      response-headers: [content-type, cache-control, location, x-service-version]
+    - id: notifications-route
+      protocol: WEBSOCKET
+      path-prefix: /ws/notifications
+      methods: []
+      backend-id: notifications-service
+      strip-prefix: true
+      priority: 100
+      max-request-bytes: 65536
+      request-headers: [authorization, cookie, origin, x-request-id]
+      response-headers: []
+      subprotocols: []

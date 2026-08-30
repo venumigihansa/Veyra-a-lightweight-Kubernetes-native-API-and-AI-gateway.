@@ -1,0 +1,62 @@
+package com.gihansa.gateway.web;
+
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import com.gihansa.gateway.error.GatewayErrorHandler;
+import com.gihansa.gateway.error.GatewayExceptions;
+import com.gihansa.gateway.model.GatewayProtocol;
+import com.gihansa.gateway.proxy.ProxyClient;
+import com.gihansa.gateway.routing.RouteResolver;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.WebFilter;
+import org.springframework.web.server.WebFilterChain;
+
+import reactor.core.publisher.Mono;
+
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public final class GatewayWebHandler implements WebFilter {
+    private final RouteResolver routeResolver;
+    private final Map<GatewayProtocol, ProxyClient> proxyClients;
+    private final GatewayErrorHandler errorHandler;
+    private final RequestClassifier requestClassifier;
+
+    public GatewayWebHandler(RouteResolver routeResolver,
+                             List<ProxyClient> proxyClients,
+                             GatewayErrorHandler errorHandler,
+                             RequestClassifier requestClassifier) {
+        this.routeResolver = routeResolver;
+        this.proxyClients = new EnumMap<>(GatewayProtocol.class);
+        proxyClients.forEach(client -> this.proxyClients.put(client.protocol(), client));
+        this.errorHandler = errorHandler;
+        this.requestClassifier = requestClassifier;
+    }
+
+    @Override
+    public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+        String requestId = requestId(exchange.getRequest().getHeaders());
+        ServerWebExchange routedExchange = exchange.mutate()
+                .request(request -> request.header("X-Request-Id", requestId))
+                .build();
+        routedExchange.getResponse().getHeaders().set("X-Request-Id", requestId);
+        var context = requestClassifier.classify(routedExchange);
+        GatewayProtocol protocol = context.protocol();
+
+        return Mono.defer(() -> routeResolver.resolve(context)
+                        .map(route -> proxyClients.get(protocol).proxy(routedExchange, route))
+                        .orElseGet(() -> Mono.error(GatewayExceptions.routeNotFound())))
+                .onErrorResume(failure -> errorHandler.write(routedExchange, failure, requestId));
+    }
+
+    private String requestId(HttpHeaders headers) {
+        String provided = headers.getFirst("X-Request-Id");
+        return provided == null || provided.isBlank() ? UUID.randomUUID().toString() : provided;
+    }
+}
