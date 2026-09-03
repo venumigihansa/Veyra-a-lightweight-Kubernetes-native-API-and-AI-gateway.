@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gateway}
+      POSTGRES_USER: ${POSTGRES_USER:-gateway}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gateway} -d ${POSTGRES_DB:-gateway}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.2-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.7.2
+    command: ["start-dev", "--import-realm", "--http-port=8180"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD:?set KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD in .env}
+      KC_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?set KEYCLOAK_CLIENT_SECRET in .env}
+      KC_SERVICE_CLIENT_SECRET: ${KEYCLOAK_SERVICE_CLIENT_SECRET:?set KEYCLOAK_SERVICE_CLIENT_SECRET in .env}
+      KC_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?set KEYCLOAK_ADMIN_CLIENT_SECRET in .env}
+      KC_DEV_ADMIN_USERNAME: ${GATEWAY_DEV_ADMIN_USERNAME:-gateway-admin}
+      KC_DEV_ADMIN_PASSWORD: ${GATEWAY_DEV_ADMIN_PASSWORD:?set GATEWAY_DEV_ADMIN_PASSWORD in .env}
+      KC_DEV_USER_USERNAME: ${GATEWAY_DEV_USER_USERNAME:-gateway-user}
+      KC_DEV_USER_PASSWORD: ${GATEWAY_DEV_USER_PASSWORD:?set GATEWAY_DEV_USER_PASSWORD in .env}
+    ports: ["127.0.0.1:8180:8180"]
+    volumes:
+      - ./keycloak/api-gateway-realm.json:/opt/keycloak/data/import/api-gateway-realm.json:ro
+    mem_limit: 1g

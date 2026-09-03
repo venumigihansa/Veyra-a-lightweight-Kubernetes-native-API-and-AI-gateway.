@@ -3,8 +3,31 @@ server:
 spring:
   application:
     name: api-gateway
+  r2dbc:
+    url: r2dbc:postgresql://localhost:5432/${POSTGRES_DB:gateway}
+    username: ${POSTGRES_USER:gateway}
+    password: ${POSTGRES_PASSWORD:gateway-disabled}
 
 gateway:
+  security:
+    enabled: ${GATEWAY_SECURITY_ENABLED:false}
+    api-key-header: X-API-Key
+    api-key-pepper: ${GATEWAY_API_KEY_PEPPER:}
+    api-key-cache-ttl: 5m
+    issuer-uri: http://localhost:8180/realms/api-gateway
+    audience: api-gateway
+    clock-skew: 60s
+    session-cookie-name: GATEWAY_SESSION
+    session-cookie-secure: true
+    allowed-web-socket-origins: [http://localhost:3000]
+    global-http-limit:
+      capacity: 1000
+      refill-tokens: 1000
+      refill-period: 1s
+    default-client-limit:
+      capacity: 200
+      refill-tokens: 100
+      refill-period: 1s
   backends:
     - id: orders-service
       base-uri: http://localhost:8081/orders
@@ -30,6 +53,26 @@ gateway:
       max-request-bytes: 1048576
       request-headers: [accept, accept-language, content-type, user-agent, x-request-id]
       response-headers: [content-type, cache-control, location, x-service-version]
+      authentication:
+        mode: API_KEY_OR_JWT
+        required-scopes: [orders.read]
+      traffic:
+        requests: { capacity: 400, refill-tokens: 200, refill-period: 1s }
+    - id: orders-write-route
+      protocol: HTTP
+      path-prefix: /api/orders
+      methods: [POST]
+      backend-id: orders-service
+      strip-prefix: true
+      priority: 110
+      max-request-bytes: 1048576
+      request-headers: [accept, accept-language, content-type, user-agent, x-request-id]
+      response-headers: [content-type, cache-control, location, x-service-version]
+      authentication:
+        mode: API_KEY_OR_JWT
+        required-scopes: [orders.write]
+      traffic:
+        requests: { capacity: 100, refill-tokens: 50, refill-period: 1s }
     - id: products-route
       protocol: HTTP
       path-prefix: /api/products
@@ -40,6 +83,11 @@ gateway:
       max-request-bytes: 1048576
       request-headers: [accept, accept-language, content-type, user-agent, x-request-id]
       response-headers: [content-type, cache-control, location, x-service-version]
+      authentication:
+        mode: API_KEY_OR_JWT
+        required-scopes: [products.read]
+      traffic:
+        requests: { capacity: 400, refill-tokens: 200, refill-period: 1s }
     - id: notifications-route
       protocol: WEBSOCKET
       path-prefix: /ws/notifications
@@ -51,3 +99,13 @@ gateway:
       request-headers: [authorization, cookie, origin, x-request-id]
       response-headers: []
       subprotocols: []
+      authentication:
+        mode: API_KEY_OR_JWT
+        required-scopes: [notifications.connect]
+      traffic:
+        web-socket:
+          establishments: { capacity: 10, refill-tokens: 10, refill-period: 1m }
+          concurrent-connections: 5
+          messages: { capacity: 40, refill-tokens: 20, refill-period: 1s }
+          heartbeat-interval: 20s
+          lease-duration: 60s

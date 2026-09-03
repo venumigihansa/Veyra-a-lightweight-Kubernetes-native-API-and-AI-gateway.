@@ -42,12 +42,28 @@ class GatewayConfigurationTest {
                 .hasMessageContaining("scheme does not match");
     }
 
+    @Test
+    void rejectsRoutesWhoseMethodsOverlapAtTheSamePriority() {
+        var backend = backend("orders", "http://localhost:8081");
+        var first = route("first", "orders", Set.of(HttpMethod.GET));
+        var second = route("second", "orders", Set.of(HttpMethod.GET, HttpMethod.POST));
+
+        assertThatThrownBy(() -> GatewayConfiguration.validate(
+                new GatewayProperties(List.of(backend), List.of(first, second))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Ambiguous routes");
+    }
+
     private BackendDefinition backend(String id, String uri) {
         return new BackendDefinition(id, URI.create(uri), Duration.ofSeconds(1), Duration.ofSeconds(2));
     }
 
     private RouteDefinition route(String id, String backend) {
-        return new RouteDefinition(id, GatewayProtocol.HTTP, "/api/orders", Set.of(HttpMethod.GET), backend,
+        return route(id, backend, Set.of(HttpMethod.GET));
+    }
+
+    private RouteDefinition route(String id, String backend, Set<HttpMethod> methods) {
+        return new RouteDefinition(id, GatewayProtocol.HTTP, "/api/orders", methods, backend,
                 true, 100, 1024, Set.of(), Set.of(), List.of());
     }
 }

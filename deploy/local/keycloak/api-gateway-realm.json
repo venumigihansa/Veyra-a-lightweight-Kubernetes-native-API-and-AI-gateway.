@@ -1,0 +1,122 @@
+{
+  "realm": "api-gateway",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": true,
+  "roles": {
+    "realm": [
+      {"name": "orders.read"},
+      {"name": "orders.write"},
+      {"name": "products.read"},
+      {"name": "notifications.connect"},
+      {"name": "gateway.admin"}
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "gateway-browser",
+      "name": "Gateway browser client",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KC_CLIENT_SECRET}",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:8080/login/oauth2/code/keycloak"],
+      "webOrigins": ["http://localhost:8080", "http://localhost:3000"],
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "api-gateway-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "api-gateway",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "gateway-service",
+      "name": "Gateway service client",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KC_SERVICE_CLIENT_SECRET}",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "api-gateway-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "api-gateway",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "gateway-admin-cli",
+      "name": "Gateway administration client",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KC_ADMIN_CLIENT_SECRET}",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "api-gateway-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "api-gateway",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "${KC_DEV_ADMIN_USERNAME}",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "${KC_DEV_ADMIN_PASSWORD}", "temporary": false}],
+      "realmRoles": ["orders.read", "orders.write", "products.read", "notifications.connect", "gateway.admin"]
+    },
+    {
+      "username": "${KC_DEV_USER_USERNAME}",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "${KC_DEV_USER_PASSWORD}", "temporary": false}],
+      "realmRoles": ["orders.read", "orders.write", "products.read", "notifications.connect"]
+    },
+    {
+      "username": "service-account-gateway-service",
+      "enabled": true,
+      "serviceAccountClientId": "gateway-service",
+      "realmRoles": ["orders.read", "orders.write", "products.read", "notifications.connect"]
+    },
+    {
+      "username": "service-account-gateway-admin-cli",
+      "enabled": true,
+      "serviceAccountClientId": "gateway-admin-cli",
+      "realmRoles": ["gateway.admin"]
+    }
+  ]
+}

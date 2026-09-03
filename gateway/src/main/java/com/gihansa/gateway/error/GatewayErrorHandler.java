@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import com.gihansa.gateway.model.GatewayError;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import tools.jackson.core.JacksonException;
@@ -33,6 +34,9 @@ public final class GatewayErrorHandler {
                 exception.code(), exception.getMessage(), exception.status().value(), requestId);
         byte[] json = serialize(error);
         exchange.getResponse().setStatusCode(exception.status());
+        if (exception.status() == org.springframework.http.HttpStatus.UNAUTHORIZED) {
+            exchange.getResponse().getHeaders().set(HttpHeaders.WWW_AUTHENTICATE, "Bearer realm=\"api-gateway\"");
+        }
         exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
         exchange.getResponse().getHeaders().setContentLength(json.length);
         DataBuffer buffer = exchange.getResponse().bufferFactory().wrap(json);

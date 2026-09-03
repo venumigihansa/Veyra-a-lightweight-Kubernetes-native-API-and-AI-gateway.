@@ -9,6 +9,7 @@ import com.gihansa.gateway.error.GatewayErrorHandler;
 import com.gihansa.gateway.error.GatewayExceptions;
 import com.gihansa.gateway.model.GatewayProtocol;
 import com.gihansa.gateway.proxy.ProxyClient;
+import com.gihansa.gateway.policy.GatewayPolicyEnforcer;
 import com.gihansa.gateway.routing.RouteResolver;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -21,26 +22,32 @@ import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(0)
 public final class GatewayWebHandler implements WebFilter {
     private final RouteResolver routeResolver;
     private final Map<GatewayProtocol, ProxyClient> proxyClients;
     private final GatewayErrorHandler errorHandler;
     private final RequestClassifier requestClassifier;
+    private final GatewayPolicyEnforcer policyEnforcer;
 
     public GatewayWebHandler(RouteResolver routeResolver,
                              List<ProxyClient> proxyClients,
                              GatewayErrorHandler errorHandler,
-                             RequestClassifier requestClassifier) {
+                             RequestClassifier requestClassifier,
+                             GatewayPolicyEnforcer policyEnforcer) {
         this.routeResolver = routeResolver;
         this.proxyClients = new EnumMap<>(GatewayProtocol.class);
         proxyClients.forEach(client -> this.proxyClients.put(client.protocol(), client));
         this.errorHandler = errorHandler;
         this.requestClassifier = requestClassifier;
+        this.policyEnforcer = policyEnforcer;
     }
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+        if (isApplicationEndpoint(exchange.getRequest().getPath().value())) {
+            return chain.filter(exchange);
+        }
         String requestId = requestId(exchange.getRequest().getHeaders());
         ServerWebExchange routedExchange = exchange.mutate()
                 .request(request -> request.header("X-Request-Id", requestId))
@@ -50,13 +57,24 @@ public final class GatewayWebHandler implements WebFilter {
         GatewayProtocol protocol = context.protocol();
 
         return Mono.defer(() -> routeResolver.resolve(context)
-                        .map(route -> proxyClients.get(protocol).proxy(routedExchange, route))
+                        .map(route -> policyEnforcer.enforce(routedExchange, route)
+                                .flatMap(identity -> {
+                                    routedExchange.getAttributes().put(GatewayPolicyEnforcer.IDENTITY_ATTRIBUTE, identity);
+                                    return proxyClients.get(protocol).proxy(routedExchange, route);
+                                }))
                         .orElseGet(() -> Mono.error(GatewayExceptions.routeNotFound())))
                 .onErrorResume(failure -> errorHandler.write(routedExchange, failure, requestId));
     }
 
     private String requestId(HttpHeaders headers) {
         String provided = headers.getFirst("X-Request-Id");
-        return provided == null || provided.isBlank() ? UUID.randomUUID().toString() : provided;
+        return provided != null && provided.matches("[A-Za-z0-9._-]{1,128}")
+                ? provided : UUID.randomUUID().toString();
+    }
+
+    private boolean isApplicationEndpoint(String path) {
+        return path.startsWith("/oauth2/") || path.startsWith("/login/")
+                || path.startsWith("/auth/") || path.startsWith("/internal/")
+                || path.startsWith("/actuator/");
     }
 }

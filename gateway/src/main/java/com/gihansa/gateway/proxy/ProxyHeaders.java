@@ -9,6 +9,9 @@ final class ProxyHeaders {
     private static final Set<String> HOP_BY_HOP = Set.of(
             "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
             "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length");
+    private static final Set<String> RESERVED = Set.of(
+            "authorization", "cookie", "x-api-key", "x-authenticated-client-id",
+            "x-authenticated-subject", "x-authenticated-scopes", "x-authenticated-credential-type");
 
     private ProxyHeaders() {
     }
@@ -16,9 +19,20 @@ final class ProxyHeaders {
     static void copyAllowed(HttpHeaders source, HttpHeaders target, Set<String> allowlist) {
         source.forEach((name, values) -> {
             String normalized = name.toLowerCase(Locale.ROOT);
-            if (!HOP_BY_HOP.contains(normalized) && allowlist.contains(normalized)) {
+            if (!HOP_BY_HOP.contains(normalized) && !RESERVED.contains(normalized)
+                    && !connectionTokens(source).contains(normalized) && allowlist.contains(normalized)) {
                 target.put(name, values);
             }
         });
+    }
+
+    private static Set<String> connectionTokens(HttpHeaders headers) {
+        String connection = headers.getFirst(HttpHeaders.CONNECTION);
+        if (connection == null) {
+            return Set.of();
+        }
+        return java.util.Arrays.stream(connection.split(","))
+                .map(value -> value.trim().toLowerCase(Locale.ROOT))
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 }

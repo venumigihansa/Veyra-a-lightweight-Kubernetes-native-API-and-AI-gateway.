@@ -13,6 +13,8 @@ import com.gihansa.gateway.model.BackendDefinition;
 import com.gihansa.gateway.model.GatewayConfigurationSnapshot;
 import com.gihansa.gateway.model.GatewayProtocol;
 import com.gihansa.gateway.model.RouteDefinition;
+import com.gihansa.gateway.model.AuthenticationMode;
+import com.gihansa.gateway.model.TokenBucketPolicy;
 import com.gihansa.gateway.routing.DefaultRouteResolver;
 import com.gihansa.gateway.routing.RouteResolver;
 import com.gihansa.gateway.routing.UpstreamUriResolver;
@@ -92,6 +94,54 @@ public class GatewayConfiguration {
                     + "|" + route.priority();
             if (!matchKeys.add(matchKey)) {
                 throw new IllegalStateException("Ambiguous route: " + route.id());
+            }
+            validatePolicies(route);
+        }
+        rejectOverlappingRoutes(properties.routes());
+    }
+
+    private static void validatePolicies(RouteDefinition route) {
+        if (route.authentication().mode() == AuthenticationMode.PUBLIC
+                && !route.authentication().requiredScopes().isEmpty()) {
+            throw new IllegalStateException("Public route cannot require scopes: " + route.id());
+        }
+        if (route.authentication().requiredScopes().stream().anyMatch(scope -> scope == null || scope.isBlank())) {
+            throw new IllegalStateException("Route scopes cannot be blank: " + route.id());
+        }
+        validateBucket(route.traffic().requests(), "request limit", route.id());
+        var webSocket = route.traffic().webSocket();
+        validateBucket(webSocket.establishments(), "WebSocket establishment limit", route.id());
+        validateBucket(webSocket.messages(), "WebSocket message limit", route.id());
+        if (webSocket.concurrentConnections() < 0) {
+            throw new IllegalStateException("WebSocket connection limit cannot be negative: " + route.id());
+        }
+        if (webSocket.concurrentConnections() > 0
+                && (webSocket.heartbeatInterval().isZero() || webSocket.heartbeatInterval().isNegative()
+                || webSocket.leaseDuration().compareTo(webSocket.heartbeatInterval()) <= 0)) {
+            throw new IllegalStateException("WebSocket lease must be longer than its heartbeat: " + route.id());
+        }
+    }
+
+    private static void validateBucket(TokenBucketPolicy policy, String label, String routeId) {
+        if (policy != null && !policy.enabled()) {
+            throw new IllegalStateException(label + " must use positive capacity, refill and period: " + routeId);
+        }
+    }
+
+    private static void rejectOverlappingRoutes(List<RouteDefinition> routes) {
+        for (int left = 0; left < routes.size(); left++) {
+            for (int right = left + 1; right < routes.size(); right++) {
+                RouteDefinition first = routes.get(left);
+                RouteDefinition second = routes.get(right);
+                if (first.protocol() != second.protocol() || first.priority() != second.priority()
+                        || !first.pathPrefix().equals(second.pathPrefix())) {
+                    continue;
+                }
+                boolean overlap = first.protocol() == GatewayProtocol.WEBSOCKET
+                        || first.methods().stream().anyMatch(second.methods()::contains);
+                if (overlap) {
+                    throw new IllegalStateException("Ambiguous routes: " + first.id() + " and " + second.id());
+                }
             }
         }
     }

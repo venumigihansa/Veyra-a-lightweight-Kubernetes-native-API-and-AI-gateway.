@@ -7,6 +7,8 @@ import com.gihansa.gateway.error.GatewayException;
 import com.gihansa.gateway.error.GatewayExceptions;
 import com.gihansa.gateway.model.GatewayProtocol;
 import com.gihansa.gateway.model.ResolvedRoute;
+import com.gihansa.gateway.model.ClientIdentity;
+import com.gihansa.gateway.policy.GatewayPolicyEnforcer;
 import io.netty.channel.ConnectTimeoutException;
 import io.netty.handler.timeout.ReadTimeoutException;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -49,6 +51,7 @@ public final class HttpProxyClient implements ProxyClient {
                             resolved.route().requestHeaders());
                     headers.remove(HttpHeaders.HOST);
                     headers.remove(HttpHeaders.CONTENT_LENGTH);
+                    addIdentityHeaders(exchange, headers);
                 })
                 .body(BodyInserters.fromDataBuffers(body))
                 .exchangeToMono(response -> {
@@ -62,6 +65,17 @@ public final class HttpProxyClient implements ProxyClient {
                         failure -> findGatewayException(failure))
                 .onErrorMap(this::isTimeout, GatewayExceptions::timeout)
                 .onErrorMap(this::isConnectionFailure, GatewayExceptions::badGateway);
+    }
+
+    private void addIdentityHeaders(ServerWebExchange exchange, HttpHeaders headers) {
+        ClientIdentity identity = exchange.getAttribute(GatewayPolicyEnforcer.IDENTITY_ATTRIBUTE);
+        if (identity == null || identity.credentialType() == com.gihansa.gateway.model.CredentialType.ANONYMOUS) {
+            return;
+        }
+        headers.set("X-Authenticated-Client-Id", identity.clientId());
+        headers.set("X-Authenticated-Subject", identity.subject());
+        headers.set("X-Authenticated-Scopes", String.join(" ", identity.scopes()));
+        headers.set("X-Authenticated-Credential-Type", identity.credentialType().name());
     }
 
     private boolean isTimeout(Throwable failure) {
