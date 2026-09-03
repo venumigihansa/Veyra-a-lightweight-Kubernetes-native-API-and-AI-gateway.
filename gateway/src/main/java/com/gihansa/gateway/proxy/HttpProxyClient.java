@@ -19,13 +19,22 @@ import org.springframework.web.server.ServerWebExchange;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import com.gihansa.gateway.reliability.TargetHealthRegistry;
+import com.gihansa.gateway.reliability.TargetCircuitBreakers;
+import io.github.resilience4j.reactor.circuitbreaker.operator.CircuitBreakerOperator;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 
 @Component
 public final class HttpProxyClient implements ProxyClient {
     private final UpstreamClientRegistry clients;
+    private final TargetHealthRegistry health;
+    private final TargetCircuitBreakers circuitBreakers;
 
-    public HttpProxyClient(UpstreamClientRegistry clients) {
+    public HttpProxyClient(UpstreamClientRegistry clients, TargetHealthRegistry health,
+                           TargetCircuitBreakers circuitBreakers) {
         this.clients = clients;
+        this.health = health;
+        this.circuitBreakers = circuitBreakers;
     }
 
     @Override
@@ -59,6 +68,10 @@ public final class HttpProxyClient implements ProxyClient {
                     return exchange.getResponse().writeWith(response.bodyToFlux(DataBuffer.class));
                 })
                 .timeout(request.routeMatch().service().responseTimeout())
+                .transformDeferred(CircuitBreakerOperator.of(circuitBreakers.forTarget(request.target())))
+                .doOnSuccess(ignored -> health.success(request.target().id()))
+                .doOnError(ignored -> health.failure(request.target().id()))
+                .onErrorMap(CallNotPermittedException.class, ignored -> GatewayExceptions.upstreamUnavailable())
                 .onErrorMap(failure -> findGatewayException(failure) != null,
                         failure -> findGatewayException(failure))
                 .onErrorMap(this::isTimeout, GatewayExceptions::timeout)

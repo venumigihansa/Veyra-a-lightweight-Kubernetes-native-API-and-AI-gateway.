@@ -27,6 +27,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Flux;
 import java.time.Duration;
+import com.gihansa.gateway.reliability.GatewayDrainManager;
 
 @Component
 public final class WebSocketProxyClient implements ProxyClient {
@@ -38,15 +39,17 @@ public final class WebSocketProxyClient implements ProxyClient {
     private final RateLimiter rateLimiter;
     private final WebSocketLeaseManager leases;
     private final CredentialStatusService credentialStatus;
+    private final GatewayDrainManager drain;
 
     public WebSocketProxyClient(WebSocketService webSocketService, RateLimiter rateLimiter,
                                 WebSocketLeaseManager leases, CredentialStatusService credentialStatus,
-                                UpstreamClientRegistry clients) {
+                                UpstreamClientRegistry clients, GatewayDrainManager drain) {
         this.webSocketService = webSocketService;
         this.rateLimiter = rateLimiter;
         this.leases = leases;
         this.credentialStatus = credentialStatus;
         this.clients = clients;
+        this.drain = drain;
     }
 
     @Override
@@ -126,7 +129,9 @@ public final class WebSocketProxyClient implements ProxyClient {
                 .map(message -> copyMessage(downstream, message)));
 
         Mono<Void> expiry = expiry(request.identity()).then(downstream.close(CloseStatus.POLICY_VIOLATION));
-        return Mono.firstWithSignal(toUpstream, toDownstream, expiry)
+        Mono<Void> draining = drain.whenDraining().then(closeBoth(downstream, upstream,
+                new CloseStatus(1012, "Service restart")));
+        return Mono.firstWithSignal(toUpstream, toDownstream, expiry, draining)
                 .then(Mono.defer(() -> closeBoth(downstream, upstream)))
                 .onErrorResume(failure -> closeWithFailure(downstream, upstream, failure));
     }
@@ -187,6 +192,12 @@ public final class WebSocketProxyClient implements ProxyClient {
     private Mono<Void> closeBoth(WebSocketSession first, WebSocketSession second) {
         Mono<Void> closeFirst = first.isOpen() ? first.close() : Mono.empty();
         Mono<Void> closeSecond = second.isOpen() ? second.close() : Mono.empty();
+        return Mono.whenDelayError(closeFirst, closeSecond);
+    }
+
+    private Mono<Void> closeBoth(WebSocketSession first, WebSocketSession second, CloseStatus status) {
+        Mono<Void> closeFirst = first.isOpen() ? first.close(status) : Mono.empty();
+        Mono<Void> closeSecond = second.isOpen() ? second.close(status) : Mono.empty();
         return Mono.whenDelayError(closeFirst, closeSecond);
     }
 

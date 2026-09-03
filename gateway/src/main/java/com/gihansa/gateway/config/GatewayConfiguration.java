@@ -9,6 +9,7 @@ import com.gihansa.gateway.routing.TargetSelector;
 import com.gihansa.gateway.routing.UpstreamUriResolver;
 import com.gihansa.gateway.routing.WeightedRoundRobinTargetSelector;
 import com.gihansa.gateway.proxy.UpstreamClientRegistry;
+import com.gihansa.gateway.reliability.TargetHealthRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -43,8 +44,8 @@ public class GatewayConfiguration {
     }
 
     @Bean
-    TargetSelector targetSelector() {
-        return new WeightedRoundRobinTargetSelector();
+    TargetSelector targetSelector(TargetHealthRegistry health) {
+        return new WeightedRoundRobinTargetSelector(health);
     }
 
     @Bean

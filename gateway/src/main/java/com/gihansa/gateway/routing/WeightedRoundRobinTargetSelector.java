@@ -4,19 +4,32 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 
 import com.gihansa.gateway.error.GatewayExceptions;
 import com.gihansa.gateway.model.RouteMatch;
 import com.gihansa.gateway.model.TargetDefinition;
+import com.gihansa.gateway.reliability.TargetHealthRegistry;
 
 public final class WeightedRoundRobinTargetSelector implements TargetSelector {
     private final Map<String, State> states = new ConcurrentHashMap<>();
+    private final TargetHealthRegistry health;
+
+    public WeightedRoundRobinTargetSelector() { this(new TargetHealthRegistry()); }
+    public WeightedRoundRobinTargetSelector(TargetHealthRegistry health) { this.health = health; }
 
     @Override
     public TargetDefinition select(RouteMatch route) {
+        return select(route, Set.of());
+    }
+
+    @Override
+    public TargetDefinition select(RouteMatch route, Set<String> excludedTargetIds) {
         List<TargetDefinition> eligible = route.snapshot().targetsByUpstreamId()
                 .getOrDefault(route.upstream().id(), List.of()).stream()
                 .filter(TargetDefinition::enabled)
+                .filter(target -> health.isEligible(target.id()))
+                .filter(target -> !excludedTargetIds.contains(target.id()))
                 .toList();
         if (eligible.isEmpty()) {
             throw GatewayExceptions.upstreamUnavailable();

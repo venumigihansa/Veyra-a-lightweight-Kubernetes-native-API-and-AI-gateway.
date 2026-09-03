@@ -1,6 +1,9 @@
 server:
   port: 8080
+  shutdown: graceful
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   application:
     name: api-gateway
   r2dbc:
@@ -8,7 +11,41 @@ spring:
     username: ${POSTGRES_USER:gateway}
     password: ${POSTGRES_PASSWORD:gateway-disabled}
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    sampling:
+      probability: ${GATEWAY_TRACE_SAMPLING:0.1}
+
+logging:
+  structured:
+    format:
+      console: ecs
+
 gateway:
+  llm:
+    enabled: ${GATEWAY_LLM_ENABLED:false}
+    service-id: openai
+    api-key: ${OPENAI_API_KEY:}
+    max-prompt-bytes: 1048576
+    default-max-completion-tokens: 1024
+    token-capacity: 100000
+    token-refill-per-minute: 10000
+    models:
+      fast: { provider-model: gpt-5-mini, input-price-per-million: 0, output-price-per-million: 0 }
+  control-plane:
+    enabled: ${GATEWAY_CONTROL_PLANE_ENABLED:false}
+    url: ${GATEWAY_CONTROL_PLANE_URL:http://localhost:8090}
+    polling-interval: 5s
+    shared-secret: ${GATEWAY_SNAPSHOT_SECRET:change-me-in-local-development-32-bytes}
+    require-initial-snapshot: ${GATEWAY_REQUIRE_CONTROL_PLANE_SNAPSHOT:false}
   security:
     enabled: ${GATEWAY_SECURITY_ENABLED:false}
     api-key-header: X-API-Key

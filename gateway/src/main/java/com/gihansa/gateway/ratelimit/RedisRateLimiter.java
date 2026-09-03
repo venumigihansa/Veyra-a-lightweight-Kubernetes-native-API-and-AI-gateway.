@@ -18,6 +18,8 @@ import reactor.core.publisher.Mono;
 public final class RedisRateLimiter implements RateLimiter {
     private static final RedisScript<String> SCRIPT = RedisScript.of(
             new ClassPathResource("redis/token-bucket.lua"), String.class);
+    private static final RedisScript<Long> REFUND_SCRIPT = RedisScript.of(
+            new ClassPathResource("redis/token-refund.lua"), Long.class);
 
     private final ReactiveStringRedisTemplate redis;
 
@@ -40,6 +42,13 @@ public final class RedisRateLimiter implements RateLimiter {
                 .switchIfEmpty(Mono.error(new IllegalStateException("Redis limiter returned no decision")))
                 .onErrorMap(failure -> !(failure instanceof GatewayException),
                         GatewayExceptions::rateLimiterUnavailable);
+    }
+
+    @Override
+    public Mono<Void> refund(RateLimitRequest request) {
+        if (request.cost() <= 0 || request.policy() == null) return Mono.empty();
+        return redis.execute(REFUND_SCRIPT, List.of(request.key()),
+                Long.toString(request.policy().capacity()), Long.toString(request.cost())).then();
     }
 
     private RateLimitDecision parse(String packed, long capacity) {
