@@ -17,6 +17,8 @@ public final class RequestClassifier {
         return new GatewayRequestContext(
                 isValidWebSocketUpgrade(exchange) ? GatewayProtocol.WEBSOCKET : GatewayProtocol.HTTP,
                 request.getMethod(),
+                request.getURI().getHost(),
+                request.getLocalAddress() == null ? request.getURI().getPort() : request.getLocalAddress().getPort(),
                 request.getURI().getRawPath(),
                 request.getURI().getRawQuery());
     }

@@ -15,7 +15,6 @@ public record GatewaySecurityProperties(
         URI issuerUri,
         String audience,
         Duration clockSkew,
-        TokenBucketPolicy globalHttpLimit,
         TokenBucketPolicy defaultClientLimit) {
 
     public GatewaySecurityProperties {

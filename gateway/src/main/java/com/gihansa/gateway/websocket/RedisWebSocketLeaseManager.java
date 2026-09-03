@@ -6,7 +6,7 @@ import java.util.UUID;
 import com.gihansa.gateway.error.GatewayException;
 import com.gihansa.gateway.error.GatewayExceptions;
 import com.gihansa.gateway.model.ClientIdentity;
-import com.gihansa.gateway.model.ResolvedRoute;
+import com.gihansa.gateway.model.WebSocketLimitPolicy;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -27,12 +27,11 @@ public final class RedisWebSocketLeaseManager implements WebSocketLeaseManager {
     public RedisWebSocketLeaseManager(ReactiveStringRedisTemplate redis) { this.redis = redis; }
 
     @Override
-    public Mono<ConnectionLease> acquire(ResolvedRoute route, ClientIdentity identity) {
-        var policy = route.route().traffic().webSocket();
+    public Mono<ConnectionLease> acquire(String policyKey, WebSocketLimitPolicy policy, ClientIdentity identity) {
         if (policy.concurrentConnections() <= 0) {
             return Mono.empty();
         }
-        String key = "gateway:ws:connections:" + route.route().id() + ":" + identity.clientId();
+        String key = "gateway:ws:connections:" + policyKey + ":" + identity.clientId();
         String id = UUID.randomUUID().toString();
         return redis.execute(ACQUIRE, List.of(key), id,
                         Integer.toString(policy.concurrentConnections()), Long.toString(policy.leaseDuration().toMillis()))

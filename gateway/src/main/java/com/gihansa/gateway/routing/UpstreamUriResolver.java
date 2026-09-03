@@ -2,19 +2,19 @@ package com.gihansa.gateway.routing;
 
 import java.net.URI;
 
-import com.gihansa.gateway.model.BackendDefinition;
 import com.gihansa.gateway.model.GatewayRequestContext;
 import com.gihansa.gateway.model.RouteDefinition;
+import com.gihansa.gateway.model.TargetDefinition;
 
 public final class UpstreamUriResolver {
 
-    public URI resolve(RouteDefinition route, BackendDefinition backend, GatewayRequestContext request) {
+    public URI resolve(RouteDefinition route, TargetDefinition target, GatewayRequestContext request) {
         String suffix = route.stripPrefix()
                 ? request.rawPath().substring(trimTrailingSlash(route.pathPrefix()).length())
                 : request.rawPath();
-        String path = join(backend.baseUri().getRawPath(), suffix);
-        String authority = backend.baseUri().getRawAuthority();
-        String value = backend.baseUri().getScheme() + "://" + authority + path;
+        String path = join(target.baseUri().getRawPath(), suffix);
+        String authority = target.baseUri().getRawAuthority();
+        String value = target.baseUri().getScheme() + "://" + authority + path;
         if (request.rawQuery() != null && !request.rawQuery().isBlank()) {
             value += "?" + request.rawQuery();
         }

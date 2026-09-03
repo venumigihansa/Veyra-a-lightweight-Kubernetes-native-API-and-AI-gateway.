@@ -17,92 +17,143 @@ gateway:
     issuer-uri: http://localhost:8180/realms/api-gateway
     audience: api-gateway
     clock-skew: 60s
-    global-http-limit:
-      capacity: 1000
-      refill-tokens: 1000
-      refill-period: 1s
     default-client-limit:
       capacity: 200
       refill-tokens: 100
       refill-period: 1s
-  backends:
-    - id: orders-service
-      base-uri: http://localhost:8081/orders
+
+  listeners:
+    - id: public
+      bind-address: 0.0.0.0
+      port: 8080
+      protocols: [HTTP, WEBSOCKET]
+      hostnames: ["*"]
+      tls-mode: DISABLED
+
+  services:
+    - id: orders
+      upstream-id: orders
       connect-timeout: 2s
       response-timeout: 5s
-    - id: products-service
-      base-uri: http://localhost:8082/products
+    - id: products
+      upstream-id: products
       connect-timeout: 2s
       response-timeout: 5s
-    - id: notifications-service
-      base-uri: ws://localhost:8082/ws/echo
+    - id: notifications
+      upstream-id: notifications
       connect-timeout: 2s
       response-timeout: 5s
 
+  upstreams:
+    - id: orders
+      algorithm: WEIGHTED_ROUND_ROBIN
+    - id: products
+      algorithm: WEIGHTED_ROUND_ROBIN
+    - id: notifications
+      algorithm: WEIGHTED_ROUND_ROBIN
+
+  targets:
+    - id: orders-1
+      upstream-id: orders
+      base-uri: http://localhost:8081/orders
+      weight: 100
+      enabled: true
+    - id: products-1
+      upstream-id: products
+      base-uri: http://localhost:8082/products
+      weight: 100
+      enabled: true
+    - id: notifications-1
+      upstream-id: notifications
+      base-uri: ws://localhost:8082/ws/echo
+      weight: 100
+      enabled: true
+
   routes:
     - id: orders-route
+      listener-ids: [public]
+      service-id: orders
       protocol: HTTP
       path-prefix: /api/orders
-      methods: [GET, POST]
-      backend-id: orders-service
+      methods: [GET]
       strip-prefix: true
       priority: 100
       max-request-bytes: 1048576
       request-headers: [accept, accept-language, content-type, user-agent, x-request-id]
       response-headers: [content-type, cache-control, location, x-service-version]
-      authentication:
-        mode: API_KEY_OR_JWT
-        required-scopes: [orders.read]
-      traffic:
-        requests: { capacity: 400, refill-tokens: 200, refill-period: 1s }
     - id: orders-write-route
+      listener-ids: [public]
+      service-id: orders
       protocol: HTTP
       path-prefix: /api/orders
       methods: [POST]
-      backend-id: orders-service
       strip-prefix: true
       priority: 110
       max-request-bytes: 1048576
       request-headers: [accept, accept-language, content-type, user-agent, x-request-id]
       response-headers: [content-type, cache-control, location, x-service-version]
-      authentication:
-        mode: API_KEY_OR_JWT
-        required-scopes: [orders.write]
-      traffic:
-        requests: { capacity: 100, refill-tokens: 50, refill-period: 1s }
     - id: products-route
+      listener-ids: [public]
+      service-id: products
       protocol: HTTP
       path-prefix: /api/products
       methods: [GET]
-      backend-id: products-service
       strip-prefix: true
       priority: 100
       max-request-bytes: 1048576
       request-headers: [accept, accept-language, content-type, user-agent, x-request-id]
       response-headers: [content-type, cache-control, location, x-service-version]
-      authentication:
-        mode: API_KEY_OR_JWT
-        required-scopes: [products.read]
-      traffic:
-        requests: { capacity: 400, refill-tokens: 200, refill-period: 1s }
     - id: notifications-route
+      listener-ids: [public]
+      service-id: notifications
       protocol: WEBSOCKET
       path-prefix: /ws/notifications
       methods: []
-      backend-id: notifications-service
       strip-prefix: true
       priority: 100
       max-request-bytes: 65536
       request-headers: [authorization, origin, x-request-id]
       response-headers: []
       subprotocols: []
-      authentication:
-        mode: API_KEY_OR_JWT
-        required-scopes: [notifications.connect]
-      traffic:
-        web-socket:
-          establishments: { capacity: 10, refill-tokens: 10, refill-period: 1m }
-          concurrent-connections: 5
-          messages: { capacity: 40, refill-tokens: 20, refill-period: 1s }
-          heartbeat-interval: 20s
-          lease-duration: 60s
+
+  authentication-policies:
+    - id: orders-read-auth
+      mode: API_KEY_OR_JWT
+      required-scopes: [orders.read]
+    - id: orders-write-auth
+      mode: API_KEY_OR_JWT
+      required-scopes: [orders.write]
+    - id: products-read-auth
+      mode: API_KEY_OR_JWT
+      required-scopes: [products.read]
+    - id: notifications-auth
+      mode: API_KEY_OR_JWT
+      required-scopes: [notifications.connect]
+
+  traffic-policies:
+    - id: global-http
+      requests: { capacity: 1000, refill-tokens: 1000, refill-period: 1s }
+    - id: orders-read-traffic
+      requests: { capacity: 400, refill-tokens: 200, refill-period: 1s }
+    - id: orders-write-traffic
+      requests: { capacity: 100, refill-tokens: 50, refill-period: 1s }
+    - id: products-read-traffic
+      requests: { capacity: 400, refill-tokens: 200, refill-period: 1s }
+    - id: notifications-traffic
+      web-socket:
+        establishments: { capacity: 10, refill-tokens: 10, refill-period: 1m }
+        concurrent-connections: 5
+        messages: { capacity: 40, refill-tokens: 20, refill-period: 1s }
+        heartbeat-interval: 20s
+        lease-duration: 60s
+
+  policy-bindings:
+    - { id: global-http, policy-type: TRAFFIC, policy-id: global-http, scope: GLOBAL, order: 10, enabled: true }
+    - { id: orders-read-auth, policy-type: AUTHENTICATION, policy-id: orders-read-auth, scope: ROUTE, resource-id: orders-route, order: 100, enabled: true }
+    - { id: orders-read-traffic, policy-type: TRAFFIC, policy-id: orders-read-traffic, scope: ROUTE, resource-id: orders-route, order: 100, enabled: true }
+    - { id: orders-write-auth, policy-type: AUTHENTICATION, policy-id: orders-write-auth, scope: ROUTE, resource-id: orders-write-route, order: 100, enabled: true }
+    - { id: orders-write-traffic, policy-type: TRAFFIC, policy-id: orders-write-traffic, scope: ROUTE, resource-id: orders-write-route, order: 100, enabled: true }
+    - { id: products-read-auth, policy-type: AUTHENTICATION, policy-id: products-read-auth, scope: ROUTE, resource-id: products-route, order: 100, enabled: true }
+    - { id: products-read-traffic, policy-type: TRAFFIC, policy-id: products-read-traffic, scope: ROUTE, resource-id: products-route, order: 100, enabled: true }
+    - { id: notifications-auth, policy-type: AUTHENTICATION, policy-id: notifications-auth, scope: ROUTE, resource-id: notifications-route, order: 100, enabled: true }
+    - { id: notifications-traffic, policy-type: TRAFFIC, policy-id: notifications-traffic, scope: ROUTE, resource-id: notifications-route, order: 100, enabled: true }

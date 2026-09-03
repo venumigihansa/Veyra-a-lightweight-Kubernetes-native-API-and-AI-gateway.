@@ -1,11 +1,10 @@
 package com.gihansa.gateway.model;
 
-import java.net.URI;
 import java.time.Duration;
 
-public record BackendDefinition(
+public record ServiceDefinition(
         String id,
-        URI baseUri,
+        String upstreamId,
         Duration connectTimeout,
         Duration responseTimeout) {
 }

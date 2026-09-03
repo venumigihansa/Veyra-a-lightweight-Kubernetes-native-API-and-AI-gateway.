@@ -5,13 +5,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.gihansa.gateway.config.ConfigurationSnapshotStore;
 import com.gihansa.gateway.error.GatewayErrorHandler;
 import com.gihansa.gateway.error.GatewayExceptions;
 import com.gihansa.gateway.model.GatewayProtocol;
+import com.gihansa.gateway.model.ProxyRequest;
 import com.gihansa.gateway.proxy.ProxyClient;
-import com.gihansa.gateway.policy.GatewayPolicyEnforcer;
+import com.gihansa.gateway.policy.PolicyContext;
+import com.gihansa.gateway.policy.PolicyPipeline;
+import com.gihansa.gateway.routing.ListenerResolver;
 import com.gihansa.gateway.routing.RouteResolver;
-import org.springframework.core.Ordered;
+import com.gihansa.gateway.routing.TargetSelector;
+import com.gihansa.gateway.routing.UpstreamUriResolver;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
@@ -28,19 +33,31 @@ public final class GatewayWebHandler implements WebFilter {
     private final Map<GatewayProtocol, ProxyClient> proxyClients;
     private final GatewayErrorHandler errorHandler;
     private final RequestClassifier requestClassifier;
-    private final GatewayPolicyEnforcer policyEnforcer;
+    private final PolicyPipeline policyPipeline;
+    private final ConfigurationSnapshotStore snapshots;
+    private final ListenerResolver listenerResolver;
+    private final TargetSelector targetSelector;
+    private final UpstreamUriResolver uriResolver;
 
     public GatewayWebHandler(RouteResolver routeResolver,
                              List<ProxyClient> proxyClients,
                              GatewayErrorHandler errorHandler,
                              RequestClassifier requestClassifier,
-                             GatewayPolicyEnforcer policyEnforcer) {
+                             PolicyPipeline policyPipeline,
+                             ConfigurationSnapshotStore snapshots,
+                             ListenerResolver listenerResolver,
+                             TargetSelector targetSelector,
+                             UpstreamUriResolver uriResolver) {
         this.routeResolver = routeResolver;
         this.proxyClients = new EnumMap<>(GatewayProtocol.class);
         proxyClients.forEach(client -> this.proxyClients.put(client.protocol(), client));
         this.errorHandler = errorHandler;
         this.requestClassifier = requestClassifier;
-        this.policyEnforcer = policyEnforcer;
+        this.policyPipeline = policyPipeline;
+        this.snapshots = snapshots;
+        this.listenerResolver = listenerResolver;
+        this.targetSelector = targetSelector;
+        this.uriResolver = uriResolver;
     }
 
     @Override
@@ -55,14 +72,18 @@ public final class GatewayWebHandler implements WebFilter {
         routedExchange.getResponse().getHeaders().set("X-Request-Id", requestId);
         var context = requestClassifier.classify(routedExchange);
         GatewayProtocol protocol = context.protocol();
+        var snapshot = snapshots.current();
 
-        return Mono.defer(() -> routeResolver.resolve(context)
-                        .map(route -> policyEnforcer.enforce(routedExchange, route)
-                                .flatMap(identity -> {
-                                    routedExchange.getAttributes().put(GatewayPolicyEnforcer.IDENTITY_ATTRIBUTE, identity);
-                                    return proxyClients.get(protocol).proxy(routedExchange, route);
-                                }))
-                        .orElseGet(() -> Mono.error(GatewayExceptions.routeNotFound())))
+        return Mono.defer(() -> listenerResolver.resolve(context, snapshot)
+                .flatMap(listener -> routeResolver.resolve(context, listener, snapshot))
+                .map(route -> policyPipeline.execute(PolicyContext.create(routedExchange, route))
+                        .flatMap(policyContext -> {
+                            var target = targetSelector.select(route);
+                            var uri = uriResolver.resolve(route.route(), target, context);
+                            var request = new ProxyRequest(route, target, uri, policyContext.identity());
+                            return proxyClients.get(protocol).proxy(routedExchange, request);
+                        }))
+                .orElseGet(() -> Mono.error(GatewayExceptions.routeNotFound())))
                 .onErrorResume(failure -> errorHandler.write(routedExchange, failure, requestId));
     }
 

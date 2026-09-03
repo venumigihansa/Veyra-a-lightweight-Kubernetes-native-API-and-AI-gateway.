@@ -20,6 +20,11 @@ public final class GatewayExceptions {
                 "The upstream service could not be reached", cause);
     }
 
+    public static GatewayException upstreamUnavailable() {
+        return new GatewayException("UPSTREAM_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE,
+                "No eligible upstream target is available");
+    }
+
     public static GatewayException timeout(Throwable cause) {
         return new GatewayException("BACKEND_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT,
                 "The upstream service did not respond in time", cause);

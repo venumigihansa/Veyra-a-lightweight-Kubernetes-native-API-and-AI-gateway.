@@ -8,71 +8,72 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.gihansa.gateway.model.BackendDefinition;
+import com.gihansa.gateway.model.EffectivePolicies;
 import com.gihansa.gateway.model.GatewayConfigurationSnapshot;
 import com.gihansa.gateway.model.GatewayProtocol;
 import com.gihansa.gateway.model.GatewayRequestContext;
+import com.gihansa.gateway.model.ListenerDefinition;
+import com.gihansa.gateway.model.LoadBalancingAlgorithm;
 import com.gihansa.gateway.model.RouteDefinition;
+import com.gihansa.gateway.model.ServiceDefinition;
+import com.gihansa.gateway.model.TargetDefinition;
+import com.gihansa.gateway.model.TlsMode;
+import com.gihansa.gateway.model.UpstreamDefinition;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 
 class DefaultRouteResolverTest {
-
-    private final BackendDefinition backend = new BackendDefinition(
-            "orders", URI.create("http://localhost:8081/orders"), Duration.ofSeconds(1), Duration.ofSeconds(2));
+    private final ListenerDefinition listener = new ListenerDefinition("public", "0.0.0.0", 8080,
+            Set.of(GatewayProtocol.HTTP), Set.of("*"), TlsMode.DISABLED, null);
 
     @Test
-    void choosesLongestMatchingPrefixAndPreservesRawQuery() {
-        RouteDefinition general = route("general", "/api", 100);
-        RouteDefinition orders = route("orders", "/api/orders", 100);
-        DefaultRouteResolver resolver = resolver(List.of(orders, general));
-
-        var result = resolver.resolve(new GatewayRequestContext(
-                GatewayProtocol.HTTP, HttpMethod.GET, "/api/orders/42", "expand=a%2Fb"));
+    void choosesLongestMatchingPrefix() {
+        var snapshot = snapshot(List.of(route("orders", "/api/orders", 100), route("general", "/api", 100)));
+        var result = new DefaultRouteResolver().resolve(context(HttpMethod.GET, "/api/orders/42"), listener, snapshot);
 
         assertThat(result).isPresent();
         assertThat(result.orElseThrow().route().id()).isEqualTo("orders");
-        assertThat(result.orElseThrow().upstreamUri().toASCIIString())
-                .isEqualTo("http://localhost:8081/orders/42?expand=a%2Fb");
+        assertThat(result.orElseThrow().service().id()).isEqualTo("orders");
     }
 
     @Test
-    void respectsSegmentBoundariesMethodAndProtocol() {
-        DefaultRouteResolver resolver = resolver(List.of(route("orders", "/api/orders", 100)));
+    void respectsSegmentBoundariesMethodProtocolAndListener() {
+        var snapshot = snapshot(List.of(route("orders", "/api/orders", 100)));
+        var resolver = new DefaultRouteResolver();
 
-        assertThat(resolver.resolve(context(HttpMethod.GET, "/api/orders-archive"))).isEmpty();
-        assertThat(resolver.resolve(context(HttpMethod.DELETE, "/api/orders/42"))).isEmpty();
-        assertThat(resolver.resolve(new GatewayRequestContext(
-                GatewayProtocol.WEBSOCKET, HttpMethod.GET, "/api/orders/42", null))).isEmpty();
+        assertThat(resolver.resolve(context(HttpMethod.GET, "/api/orders-archive"), listener, snapshot)).isEmpty();
+        assertThat(resolver.resolve(context(HttpMethod.DELETE, "/api/orders/42"), listener, snapshot)).isEmpty();
+        assertThat(resolver.resolve(new GatewayRequestContext(GatewayProtocol.WEBSOCKET, HttpMethod.GET,
+                "localhost", 8080, "/api/orders/42", null), listener, snapshot)).isEmpty();
     }
 
     @Test
     void usesPreSortedExplicitPriority() {
-        RouteDefinition high = route("high", "/api", 200);
-        RouteDefinition specific = route("specific", "/api/orders", 100);
-        DefaultRouteResolver resolver = resolver(List.of(high, specific));
+        var snapshot = snapshot(List.of(route("high", "/api", 200), route("specific", "/api/orders", 100)));
 
-        assertThat(resolver.resolve(context(HttpMethod.GET, "/api/orders/42")))
+        assertThat(new DefaultRouteResolver().resolve(context(HttpMethod.GET, "/api/orders/42"), listener, snapshot))
                 .get().extracting(value -> value.route().id()).isEqualTo("high");
     }
 
-    private DefaultRouteResolver resolver(List<RouteDefinition> routes) {
-        List<RouteDefinition> ordered = routes.stream()
-                .sorted(java.util.Comparator.comparingInt(RouteDefinition::priority).reversed()
-                        .thenComparing(java.util.Comparator.comparingInt(
-                                (RouteDefinition route) -> route.pathPrefix().length()).reversed()))
-                .toList();
-        return new DefaultRouteResolver(
-                new GatewayConfigurationSnapshot(Map.of("orders", backend), ordered),
-                new UpstreamUriResolver());
+    private GatewayConfigurationSnapshot snapshot(List<RouteDefinition> routes) {
+        var service = new ServiceDefinition("orders", "orders", Duration.ofSeconds(1), Duration.ofSeconds(2));
+        var upstream = new UpstreamDefinition("orders", LoadBalancingAlgorithm.WEIGHTED_ROUND_ROBIN);
+        var target = new TargetDefinition("orders-1", "orders", URI.create("http://localhost:8081/orders"),
+                100, true);
+        var policies = routes.stream().collect(java.util.stream.Collectors.toMap(
+                RouteDefinition::id, ignored -> new EffectivePolicies(null, null)));
+        return new GatewayConfigurationSnapshot(Map.of("public", listener), Map.of("orders", service),
+                Map.of("orders", upstream), Map.of("orders", List.of(target)), Map.of(), Map.of(), List.of(),
+                policies, routes);
     }
 
     private RouteDefinition route(String id, String path, int priority) {
-        return new RouteDefinition(id, GatewayProtocol.HTTP, path, Set.of(HttpMethod.GET), "orders",
-                true, priority, 1024, Set.of("content-type"), Set.of("content-type"), List.of());
+        return new RouteDefinition(id, Set.of("public"), "orders", GatewayProtocol.HTTP, path,
+                Set.of(HttpMethod.GET), true, priority, 1024, Set.of("content-type"),
+                Set.of("content-type"), List.of());
     }
 
     private GatewayRequestContext context(HttpMethod method, String path) {
-        return new GatewayRequestContext(GatewayProtocol.HTTP, method, path, null);
+        return new GatewayRequestContext(GatewayProtocol.HTTP, method, "localhost", 8080, path, null);
     }
 }

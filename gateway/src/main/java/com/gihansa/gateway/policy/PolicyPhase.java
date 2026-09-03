@@ -1,0 +1,11 @@
+package com.gihansa.gateway.policy;
+
+public enum PolicyPhase {
+    PRE_AUTHENTICATION,
+    AUTHENTICATION,
+    AUTHORIZATION,
+    TRAFFIC_CONTROL,
+    REQUEST_TRANSFORMATION,
+    RESPONSE_TRANSFORMATION,
+    TELEMETRY
+}

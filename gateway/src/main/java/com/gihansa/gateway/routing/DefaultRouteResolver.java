@@ -2,28 +2,22 @@ package com.gihansa.gateway.routing;
 
 import java.util.Optional;
 
-import com.gihansa.gateway.model.BackendDefinition;
 import com.gihansa.gateway.model.GatewayConfigurationSnapshot;
 import com.gihansa.gateway.model.GatewayProtocol;
 import com.gihansa.gateway.model.GatewayRequestContext;
-import com.gihansa.gateway.model.ResolvedRoute;
+import com.gihansa.gateway.model.ListenerDefinition;
+import com.gihansa.gateway.model.RouteMatch;
 import com.gihansa.gateway.model.RouteDefinition;
 
 public final class DefaultRouteResolver implements RouteResolver {
-    private final GatewayConfigurationSnapshot snapshot;
-    private final UpstreamUriResolver uriResolver;
-
-    public DefaultRouteResolver(GatewayConfigurationSnapshot snapshot, UpstreamUriResolver uriResolver) {
-        this.snapshot = snapshot;
-        this.uriResolver = uriResolver;
-    }
-
     @Override
-    public Optional<ResolvedRoute> resolve(GatewayRequestContext request) {
+    public Optional<RouteMatch> resolve(GatewayRequestContext request, ListenerDefinition listener,
+                                        GatewayConfigurationSnapshot snapshot) {
         return snapshot.routes().stream()
+                .filter(route -> route.listenerIds().contains(listener.id()))
                 .filter(route -> matches(route, request))
                 .findFirst()
-                .map(route -> resolve(route, request));
+                .map(route -> resolve(route, listener, snapshot));
     }
 
     private boolean matches(RouteDefinition route, GatewayRequestContext request) {
@@ -37,9 +31,12 @@ public final class DefaultRouteResolver implements RouteResolver {
         return request.rawPath().equals(prefix) || request.rawPath().startsWith(prefix + "/");
     }
 
-    private ResolvedRoute resolve(RouteDefinition route, GatewayRequestContext request) {
-        BackendDefinition backend = snapshot.backendsById().get(route.backendId());
-        return new ResolvedRoute(route, backend, uriResolver.resolve(route, backend, request));
+    private RouteMatch resolve(RouteDefinition route, ListenerDefinition listener,
+                               GatewayConfigurationSnapshot snapshot) {
+        var service = snapshot.servicesById().get(route.serviceId());
+        var upstream = snapshot.upstreamsById().get(service.upstreamId());
+        return new RouteMatch(snapshot, listener, route, service, upstream,
+                snapshot.policiesByRouteId().get(route.id()));
     }
 
     private static String trimTrailingSlash(String value) {

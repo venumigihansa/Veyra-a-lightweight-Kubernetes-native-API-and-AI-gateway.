@@ -6,16 +6,14 @@ import java.util.concurrent.TimeoutException;
 import com.gihansa.gateway.error.GatewayException;
 import com.gihansa.gateway.error.GatewayExceptions;
 import com.gihansa.gateway.model.GatewayProtocol;
-import com.gihansa.gateway.model.ResolvedRoute;
+import com.gihansa.gateway.model.ProxyRequest;
 import com.gihansa.gateway.model.ClientIdentity;
-import com.gihansa.gateway.policy.GatewayPolicyEnforcer;
 import io.netty.channel.ConnectTimeoutException;
 import io.netty.handler.timeout.ReadTimeoutException;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.BodyInserters;
-import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.server.ServerWebExchange;
 
@@ -24,10 +22,10 @@ import reactor.core.publisher.Mono;
 
 @Component
 public final class HttpProxyClient implements ProxyClient {
-    private final WebClient webClient;
+    private final UpstreamClientRegistry clients;
 
-    public HttpProxyClient(WebClient gatewayWebClient) {
-        this.webClient = gatewayWebClient;
+    public HttpProxyClient(UpstreamClientRegistry clients) {
+        this.clients = clients;
     }
 
     @Override
@@ -36,39 +34,38 @@ public final class HttpProxyClient implements ProxyClient {
     }
 
     @Override
-    public Mono<Void> proxy(ServerWebExchange exchange, ResolvedRoute resolved) {
+    public Mono<Void> proxy(ServerWebExchange exchange, ProxyRequest request) {
         long contentLength = exchange.getRequest().getHeaders().getContentLength();
-        long maximum = resolved.route().maxRequestBytes();
+        long maximum = request.routeMatch().route().maxRequestBytes();
         if (contentLength > maximum) {
             return Mono.error(GatewayExceptions.requestTooLarge(maximum));
         }
 
         Flux<DataBuffer> body = RequestBodyLimiter.limit(exchange.getRequest().getBody(), maximum);
-        return webClient.method(exchange.getRequest().getMethod())
-                .uri(resolved.upstreamUri())
+        return clients.http(request.routeMatch()).method(exchange.getRequest().getMethod())
+                .uri(request.upstreamUri())
                 .headers(headers -> {
                     ProxyHeaders.copyAllowed(exchange.getRequest().getHeaders(), headers,
-                            resolved.route().requestHeaders());
+                            request.routeMatch().route().requestHeaders());
                     headers.remove(HttpHeaders.HOST);
                     headers.remove(HttpHeaders.CONTENT_LENGTH);
-                    addIdentityHeaders(exchange, headers);
+                    addIdentityHeaders(request.identity(), headers);
                 })
                 .body(BodyInserters.fromDataBuffers(body))
                 .exchangeToMono(response -> {
                     exchange.getResponse().setStatusCode(response.statusCode());
                     ProxyHeaders.copyAllowed(response.headers().asHttpHeaders(),
-                            exchange.getResponse().getHeaders(), resolved.route().responseHeaders());
+                            exchange.getResponse().getHeaders(), request.routeMatch().route().responseHeaders());
                     return exchange.getResponse().writeWith(response.bodyToFlux(DataBuffer.class));
                 })
-                .timeout(resolved.backend().responseTimeout())
+                .timeout(request.routeMatch().service().responseTimeout())
                 .onErrorMap(failure -> findGatewayException(failure) != null,
                         failure -> findGatewayException(failure))
                 .onErrorMap(this::isTimeout, GatewayExceptions::timeout)
                 .onErrorMap(this::isConnectionFailure, GatewayExceptions::badGateway);
     }
 
-    private void addIdentityHeaders(ServerWebExchange exchange, HttpHeaders headers) {
-        ClientIdentity identity = exchange.getAttribute(GatewayPolicyEnforcer.IDENTITY_ATTRIBUTE);
+    private void addIdentityHeaders(ClientIdentity identity, HttpHeaders headers) {
         if (identity == null || identity.credentialType() == com.gihansa.gateway.model.CredentialType.ANONYMOUS) {
             return;
         }

@@ -5,11 +5,10 @@ import java.util.List;
 import java.util.Set;
 
 import com.gihansa.gateway.error.GatewayExceptions;
+import com.gihansa.gateway.error.GatewayException;
 import com.gihansa.gateway.model.GatewayProtocol;
-import com.gihansa.gateway.model.ResolvedRoute;
+import com.gihansa.gateway.model.ProxyRequest;
 import com.gihansa.gateway.model.ClientIdentity;
-import com.gihansa.gateway.model.RateLimitDecision;
-import com.gihansa.gateway.policy.GatewayPolicyEnforcer;
 import com.gihansa.gateway.ratelimit.RateLimitRequest;
 import com.gihansa.gateway.ratelimit.RateLimiter;
 import com.gihansa.gateway.websocket.ConnectionLease;
@@ -22,7 +21,6 @@ import org.springframework.web.reactive.socket.CloseStatus;
 import org.springframework.web.reactive.socket.WebSocketHandler;
 import org.springframework.web.reactive.socket.WebSocketMessage;
 import org.springframework.web.reactive.socket.WebSocketSession;
-import org.springframework.web.reactive.socket.client.ReactorNettyWebSocketClient;
 import org.springframework.web.reactive.socket.server.WebSocketService;
 import org.springframework.web.server.ServerWebExchange;
 
@@ -36,18 +34,19 @@ public final class WebSocketProxyClient implements ProxyClient {
             "authorization", "cookie", "origin", "x-request-id");
 
     private final WebSocketService webSocketService;
-    private final ReactorNettyWebSocketClient client;
+    private final UpstreamClientRegistry clients;
     private final RateLimiter rateLimiter;
     private final WebSocketLeaseManager leases;
     private final CredentialStatusService credentialStatus;
 
     public WebSocketProxyClient(WebSocketService webSocketService, RateLimiter rateLimiter,
-                                WebSocketLeaseManager leases, CredentialStatusService credentialStatus) {
+                                WebSocketLeaseManager leases, CredentialStatusService credentialStatus,
+                                UpstreamClientRegistry clients) {
         this.webSocketService = webSocketService;
         this.rateLimiter = rateLimiter;
         this.leases = leases;
         this.credentialStatus = credentialStatus;
-        this.client = new ReactorNettyWebSocketClient();
+        this.clients = clients;
     }
 
     @Override
@@ -56,18 +55,21 @@ public final class WebSocketProxyClient implements ProxyClient {
     }
 
     @Override
-    public Mono<Void> proxy(ServerWebExchange exchange, ResolvedRoute route) {
+    public Mono<Void> proxy(ServerWebExchange exchange, ProxyRequest request) {
         WebSocketHandler downstreamHandler = new WebSocketHandler() {
             @Override
             public List<String> getSubProtocols() {
-                return route.route().subprotocols();
+                return request.routeMatch().route().subprotocols();
             }
 
             @Override
             public Mono<Void> handle(WebSocketSession downstream) {
                 HttpHeaders upstreamHeaders = new HttpHeaders();
-                ProxyHeaders.copyAllowed(exchange.getRequest().getHeaders(), upstreamHeaders, HANDSHAKE_HEADERS);
-                addIdentityHeaders(exchange, upstreamHeaders);
+                Set<String> allowedHeaders = request.routeMatch().route().requestHeaders().stream()
+                        .filter(HANDSHAKE_HEADERS::contains)
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet());
+                ProxyHeaders.copyAllowed(exchange.getRequest().getHeaders(), upstreamHeaders, allowedHeaders);
+                addIdentityHeaders(request.identity(), upstreamHeaders);
                 WebSocketHandler upstreamHandler = new WebSocketHandler() {
                     @Override
                     public List<String> getSubProtocols() {
@@ -77,20 +79,23 @@ public final class WebSocketProxyClient implements ProxyClient {
 
                     @Override
                     public Mono<Void> handle(WebSocketSession upstream) {
-                        return relay(downstream, upstream, exchange, route);
+                        return relay(downstream, upstream, request);
                     }
                 };
-                Mono<Void> upstreamConnection = client.execute(route.upstreamUri(), upstreamHeaders, upstreamHandler)
+                Mono<Void> upstreamConnection = clients.webSocket(request.routeMatch())
+                        .execute(request.upstreamUri(), upstreamHeaders, upstreamHandler)
+                        .onErrorResume(GatewayException.class, Mono::error)
                         .onErrorResume(failure -> downstream.close(CloseStatus.SERVER_ERROR)
                                 .then(Mono.error(GatewayExceptions.badGateway(failure))));
-                ConnectionLease lease = exchange.getAttribute(WebSocketLeaseManager.LEASE_ATTRIBUTE);
-                if (lease == null) {
+                List<ConnectionLease> activeLeases = leases(exchange);
+                if (activeLeases.isEmpty()) {
                     return upstreamConnection;
                 }
-                ClientIdentity identity = exchange.getAttribute(GatewayPolicyEnforcer.IDENTITY_ATTRIBUTE);
-                Mono<Void> heartbeat = Flux.interval(lease.heartbeatInterval())
-                        .concatMap(ignored -> leases.heartbeat(lease)
-                                .then(credentialStatus.isActive(identity))
+                Duration interval = activeLeases.stream().map(ConnectionLease::heartbeatInterval)
+                        .min(Duration::compareTo).orElse(Duration.ofSeconds(20));
+                Mono<Void> heartbeat = Flux.interval(interval)
+                        .concatMap(ignored -> Flux.fromIterable(activeLeases).concatMap(leases::heartbeat).then()
+                                .then(credentialStatus.isActive(request.identity()))
                                 .flatMap(active -> active ? Mono.empty()
                                         : Mono.error(GatewayExceptions.unauthorized()))).then();
                 return Mono.firstWithSignal(upstreamConnection, heartbeat)
@@ -103,40 +108,43 @@ public final class WebSocketProxyClient implements ProxyClient {
                         });
             }
         };
-        ConnectionLease lease = exchange.getAttribute(WebSocketLeaseManager.LEASE_ATTRIBUTE);
         Mono<Void> connection = webSocketService.handleRequest(exchange, downstreamHandler);
-        if (lease == null) {
+        List<ConnectionLease> activeLeases = leases(exchange);
+        if (activeLeases.isEmpty()) {
             return connection;
         }
-        return Mono.usingWhen(Mono.just(lease), ignored -> connection, leases::release,
-                (value, failure) -> leases.release(value), leases::release);
+        return Mono.usingWhen(Mono.just(activeLeases), ignored -> connection, this::releaseAll,
+                (values, failure) -> releaseAll(values), this::releaseAll);
     }
 
     private Mono<Void> relay(WebSocketSession downstream, WebSocketSession upstream,
-                             ServerWebExchange exchange, ResolvedRoute route) {
-        ClientIdentity identity = exchange.getAttribute(GatewayPolicyEnforcer.IDENTITY_ATTRIBUTE);
+                             ProxyRequest request) {
         Mono<Void> toUpstream = upstream.send(downstream.receive()
-                .concatMap(message -> authorizeMessage(route, identity, message)
+                .concatMap(message -> authorizeMessage(request, message)
                         .thenReturn(copyMessage(upstream, message))));
         Mono<Void> toDownstream = downstream.send(upstream.receive()
                 .map(message -> copyMessage(downstream, message)));
 
-        Mono<Void> expiry = expiry(identity).then(downstream.close(CloseStatus.POLICY_VIOLATION));
+        Mono<Void> expiry = expiry(request.identity()).then(downstream.close(CloseStatus.POLICY_VIOLATION));
         return Mono.firstWithSignal(toUpstream, toDownstream, expiry)
                 .then(Mono.defer(() -> closeBoth(downstream, upstream)))
                 .onErrorResume(failure -> closeWithFailure(downstream, upstream, failure));
     }
 
-    private Mono<Void> authorizeMessage(ResolvedRoute route, ClientIdentity identity, WebSocketMessage message) {
+    private Mono<Void> authorizeMessage(ProxyRequest request, WebSocketMessage message) {
+        ClientIdentity identity = request.identity();
         if (message.getType() == WebSocketMessage.Type.PING || message.getType() == WebSocketMessage.Type.PONG
                 || identity == null) {
             return Mono.empty();
         }
-        String key = "gateway:limit:ws:message:" + route.route().id() + ":" + identity.clientId();
-        return rateLimiter.evaluate(new RateLimitRequest(key, route.route().traffic().webSocket().messages()))
-                .flatMap(decision -> decision.allowed() ? Mono.empty()
-                        : Mono.error(GatewayExceptions.tooManyRequests(Math.max(1,
-                                (long) Math.ceil(decision.retryAfter().toMillis() / 1000.0)))));
+        return Flux.fromIterable(request.routeMatch().policies().traffic())
+                .concatMap(named -> {
+                    String key = "gateway:limit:ws:message:" + named.id() + ":" + identity.clientId();
+                    return rateLimiter.evaluate(new RateLimitRequest(key, named.policy().webSocket().messages()))
+                            .flatMap(decision -> decision.allowed() ? Mono.empty()
+                                    : Mono.error(GatewayExceptions.tooManyRequests(Math.max(1,
+                                    (long) Math.ceil(decision.retryAfter().toMillis() / 1000.0)))));
+                }).then();
     }
 
     private Mono<Void> expiry(ClientIdentity identity) {
@@ -156,8 +164,7 @@ public final class WebSocketProxyClient implements ProxyClient {
         return Mono.whenDelayError(first, second);
     }
 
-    private void addIdentityHeaders(ServerWebExchange exchange, HttpHeaders headers) {
-        ClientIdentity identity = exchange.getAttribute(GatewayPolicyEnforcer.IDENTITY_ATTRIBUTE);
+    private void addIdentityHeaders(ClientIdentity identity, HttpHeaders headers) {
         if (identity == null || identity.credentialType() == com.gihansa.gateway.model.CredentialType.ANONYMOUS) {
             return;
         }
@@ -165,6 +172,16 @@ public final class WebSocketProxyClient implements ProxyClient {
         headers.set("X-Authenticated-Subject", identity.subject());
         headers.set("X-Authenticated-Scopes", String.join(" ", identity.scopes()));
         headers.set("X-Authenticated-Credential-Type", identity.credentialType().name());
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<ConnectionLease> leases(ServerWebExchange exchange) {
+        List<ConnectionLease> values = exchange.getAttribute(WebSocketLeaseManager.LEASES_ATTRIBUTE);
+        return values == null ? List.of() : values;
+    }
+
+    private Mono<Void> releaseAll(List<ConnectionLease> values) {
+        return Flux.fromIterable(values).concatMap(leases::release).then();
     }
 
     private Mono<Void> closeBoth(WebSocketSession first, WebSocketSession second) {
