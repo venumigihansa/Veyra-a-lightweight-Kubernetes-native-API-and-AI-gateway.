@@ -1,0 +1,46 @@
+{
+  "listeners": [{"id":"public","bindAddress":"0.0.0.0","port":8080,"protocols":["HTTP","WEBSOCKET"],"hostnames":["*"],"tlsMode":"DISABLED"}],
+  "services": [
+    {"id":"orders","upstreamId":"orders","connectTimeout":"PT2S","responseTimeout":"PT5S"},
+    {"id":"products","upstreamId":"products","connectTimeout":"PT2S","responseTimeout":"PT5S"},
+    {"id":"notifications","upstreamId":"notifications","connectTimeout":"PT2S","responseTimeout":"PT5S"},
+    {"id":"openai","upstreamId":"openai","connectTimeout":"PT5S","responseTimeout":"PT2M"}
+  ],
+  "upstreams": [
+    {"id":"orders","algorithm":"WEIGHTED_ROUND_ROBIN"},
+    {"id":"products","algorithm":"WEIGHTED_ROUND_ROBIN"},
+    {"id":"notifications","algorithm":"WEIGHTED_ROUND_ROBIN"},
+    {"id":"openai","algorithm":"WEIGHTED_ROUND_ROBIN"}
+  ],
+  "targets": [
+    {"id":"orders-1","upstreamId":"orders","baseUri":"http://orders-service:8081/orders","weight":100,"enabled":true},
+    {"id":"products-1","upstreamId":"products","baseUri":"http://products-service:8082/products","weight":100,"enabled":true},
+    {"id":"notifications-1","upstreamId":"notifications","baseUri":"ws://products-service:8082/ws/echo","weight":100,"enabled":true},
+    {"id":"openai-1","upstreamId":"openai","baseUri":"https://api.openai.com","weight":100,"enabled":true}
+  ],
+  "routes": [
+    {"id":"orders-read","listenerIds":["public"],"serviceId":"orders","protocol":"HTTP","pathPrefix":"/api/orders","methods":["GET"],"stripPrefix":true,"priority":100,"maxRequestBytes":1048576,"requestHeaders":["accept","content-type","x-request-id"],"responseHeaders":["content-type","cache-control"],"subprotocols":[]},
+    {"id":"orders-write","listenerIds":["public"],"serviceId":"orders","protocol":"HTTP","pathPrefix":"/api/orders","methods":["POST"],"stripPrefix":true,"priority":110,"maxRequestBytes":1048576,"requestHeaders":["accept","content-type","x-request-id"],"responseHeaders":["content-type","location"],"subprotocols":[]},
+    {"id":"products-read","listenerIds":["public"],"serviceId":"products","protocol":"HTTP","pathPrefix":"/api/products","methods":["GET"],"stripPrefix":true,"priority":100,"maxRequestBytes":1048576,"requestHeaders":["accept","content-type","x-request-id"],"responseHeaders":["content-type","cache-control"],"subprotocols":[]},
+    {"id":"notifications","listenerIds":["public"],"serviceId":"notifications","protocol":"WEBSOCKET","pathPrefix":"/ws/notifications","methods":[],"stripPrefix":true,"priority":100,"maxRequestBytes":65536,"requestHeaders":["origin","x-request-id"],"responseHeaders":[],"subprotocols":[]},
+    {"id":"openai-chat","listenerIds":["public"],"serviceId":"openai","protocol":"HTTP","pathPrefix":"/v1/chat/completions","methods":["POST"],"stripPrefix":false,"priority":200,"maxRequestBytes":1048576,"requestHeaders":["accept","content-type","x-request-id"],"responseHeaders":["content-type"],"subprotocols":[]},
+    {"id":"openai-models","listenerIds":["public"],"serviceId":"openai","protocol":"HTTP","pathPrefix":"/v1/models","methods":["GET"],"stripPrefix":false,"priority":200,"maxRequestBytes":1024,"requestHeaders":["accept","x-request-id"],"responseHeaders":["content-type"],"subprotocols":[]}
+  ],
+  "authenticationPolicies": [
+    {"id":"orders-read-auth","mode":"API_KEY_OR_JWT","requiredScopes":["orders.read"]},
+    {"id":"orders-write-auth","mode":"API_KEY_OR_JWT","requiredScopes":["orders.write"]},
+    {"id":"products-read-auth","mode":"API_KEY_OR_JWT","requiredScopes":["products.read"]},
+    {"id":"notifications-auth","mode":"API_KEY_OR_JWT","requiredScopes":["notifications.connect"]},
+    {"id":"openai-auth","mode":"API_KEY_OR_JWT","requiredScopes":["llm.invoke"]}
+  ],
+  "trafficPolicies": [{"id":"global-http","requests":{"capacity":1000,"refillTokens":1000,"refillPeriod":"PT1S"},"webSocket":null}],
+  "policyBindings": [
+    {"id":"global-http","policyType":"TRAFFIC","policyId":"global-http","scope":"GLOBAL","resourceId":null,"order":10,"enabled":true},
+    {"id":"orders-read-auth","policyType":"AUTHENTICATION","policyId":"orders-read-auth","scope":"ROUTE","resourceId":"orders-read","order":100,"enabled":true},
+    {"id":"orders-write-auth","policyType":"AUTHENTICATION","policyId":"orders-write-auth","scope":"ROUTE","resourceId":"orders-write","order":100,"enabled":true},
+    {"id":"products-read-auth","policyType":"AUTHENTICATION","policyId":"products-read-auth","scope":"ROUTE","resourceId":"products-read","order":100,"enabled":true},
+    {"id":"notifications-auth","policyType":"AUTHENTICATION","policyId":"notifications-auth","scope":"ROUTE","resourceId":"notifications","order":100,"enabled":true},
+    {"id":"openai-chat-auth","policyType":"AUTHENTICATION","policyId":"openai-auth","scope":"ROUTE","resourceId":"openai-chat","order":100,"enabled":true},
+    {"id":"openai-models-auth","policyType":"AUTHENTICATION","policyId":"openai-auth","scope":"ROUTE","resourceId":"openai-models","order":100,"enabled":true}
+  ]
+}

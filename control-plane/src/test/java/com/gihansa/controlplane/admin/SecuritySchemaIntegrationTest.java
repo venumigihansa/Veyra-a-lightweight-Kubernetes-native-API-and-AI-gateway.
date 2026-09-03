@@ -25,11 +25,12 @@ class SecuritySchemaIntegrationTest {
              var statement = connection.prepareStatement("""
                      SELECT count(*) FROM information_schema.tables
                      WHERE table_schema='public' AND table_name IN
-                       ('api_clients','api_credentials','client_limit_overrides','admin_audit_events')
+                       ('api_clients','api_credentials','client_limit_overrides','admin_audit_events',
+                        'gateway_configuration_versions')
                      """);
              var rows = statement.executeQuery()) {
             rows.next();
-            assertThat(rows.getInt(1)).isEqualTo(4);
+            assertThat(rows.getInt(1)).isEqualTo(5);
         }
     }
 }

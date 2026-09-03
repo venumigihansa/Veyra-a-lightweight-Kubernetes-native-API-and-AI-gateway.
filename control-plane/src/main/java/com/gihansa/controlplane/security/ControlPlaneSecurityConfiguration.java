@@ -66,9 +66,10 @@ public class ControlPlaneSecurityConfiguration {
                 .csrf(value -> value.csrfTokenRepository(csrf)
                         .requireCsrfProtectionMatcher(sessionCsrfMatcher(properties.sessionCookieName())))
                 .authorizeExchange(authorize -> authorize
-                        .pathMatchers("/oauth2/**", "/login/**", "/auth/csrf").permitAll()
+                        .pathMatchers("/oauth2/**", "/login/**", "/auth/csrf", "/internal/v1/snapshots/**").permitAll()
                         .pathMatchers("/auth/me").authenticated()
-                        .pathMatchers("/internal/admin/**").hasAuthority("SCOPE_gateway.admin")
+                        .pathMatchers("/internal/admin/**", "/api/v1/configuration/**")
+                            .hasAuthority("SCOPE_gateway.admin")
                         .anyExchange().denyAll())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((exchange, failure) -> errors.unauthorized(exchange))
