@@ -18,6 +18,7 @@
 
     <modules>
         <module>gateway</module>
+        <module>control-plane</module>
         <module>services/orders-service</module>
         <module>services/products-service</module>
     </modules>
