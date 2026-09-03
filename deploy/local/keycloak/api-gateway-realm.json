@@ -23,8 +23,8 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://localhost:8080/login/oauth2/code/keycloak"],
-      "webOrigins": ["http://localhost:8080", "http://localhost:3000"],
+      "redirectUris": ["http://localhost:8090/login/oauth2/code/keycloak"],
+      "webOrigins": ["http://localhost:8090", "http://localhost:3000"],
       "protocol": "openid-connect",
       "protocolMappers": [
         {

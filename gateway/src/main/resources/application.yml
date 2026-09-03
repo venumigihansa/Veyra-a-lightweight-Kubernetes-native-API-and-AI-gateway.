@@ -17,9 +17,6 @@ gateway:
     issuer-uri: http://localhost:8180/realms/api-gateway
     audience: api-gateway
     clock-skew: 60s
-    session-cookie-name: GATEWAY_SESSION
-    session-cookie-secure: true
-    allowed-web-socket-origins: [http://localhost:3000]
     global-http-limit:
       capacity: 1000
       refill-tokens: 1000
@@ -96,7 +93,7 @@ gateway:
       strip-prefix: true
       priority: 100
       max-request-bytes: 65536
-      request-headers: [authorization, cookie, origin, x-request-id]
+      request-headers: [authorization, origin, x-request-id]
       response-headers: []
       subprotocols: []
       authentication:

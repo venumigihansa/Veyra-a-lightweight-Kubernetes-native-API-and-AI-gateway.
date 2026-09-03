@@ -1,4 +1,4 @@
-package com.gihansa.gateway.admin;
+package com.gihansa.controlplane.admin;
 
 import java.time.Instant;
 import java.util.Set;

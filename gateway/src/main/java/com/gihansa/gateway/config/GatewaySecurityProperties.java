@@ -2,7 +2,6 @@ package com.gihansa.gateway.config;
 
 import java.net.URI;
 import java.time.Duration;
-import java.util.Set;
 
 import com.gihansa.gateway.model.TokenBucketPolicy;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -16,9 +15,6 @@ public record GatewaySecurityProperties(
         URI issuerUri,
         String audience,
         Duration clockSkew,
-        String sessionCookieName,
-        boolean sessionCookieSecure,
-        Set<String> allowedWebSocketOrigins,
         TokenBucketPolicy globalHttpLimit,
         TokenBucketPolicy defaultClientLimit) {
 
@@ -27,7 +23,5 @@ public record GatewaySecurityProperties(
         apiKeyCacheTtl = apiKeyCacheTtl == null ? Duration.ofMinutes(5) : apiKeyCacheTtl;
         audience = audience == null ? "api-gateway" : audience;
         clockSkew = clockSkew == null ? Duration.ofSeconds(60) : clockSkew;
-        sessionCookieName = sessionCookieName == null ? "GATEWAY_SESSION" : sessionCookieName;
-        allowedWebSocketOrigins = allowedWebSocketOrigins == null ? Set.of() : Set.copyOf(allowedWebSocketOrigins);
     }
 }

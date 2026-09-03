@@ -73,8 +73,6 @@ public final class GatewayWebHandler implements WebFilter {
     }
 
     private boolean isApplicationEndpoint(String path) {
-        return path.startsWith("/oauth2/") || path.startsWith("/login/")
-                || path.startsWith("/auth/") || path.startsWith("/internal/")
-                || path.startsWith("/actuator/");
+        return path.startsWith("/actuator/");
     }
 }

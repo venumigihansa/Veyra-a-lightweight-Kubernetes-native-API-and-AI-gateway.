@@ -1,4 +1,4 @@
-package com.gihansa.gateway.admin;
+package com.gihansa.controlplane.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

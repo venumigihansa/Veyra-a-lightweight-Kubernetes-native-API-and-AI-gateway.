@@ -1,34 +1,32 @@
-package com.gihansa.gateway.admin;
+package com.gihansa.controlplane.admin;
 
-import static com.gihansa.gateway.admin.AdminModels.*;
+import static com.gihansa.controlplane.admin.AdminModels.*;
 
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
 
-import com.gihansa.gateway.security.ApiKeyService;
-import com.gihansa.gateway.policy.ClientPolicyService;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import com.gihansa.controlplane.security.ApiKeyHasher;
+import com.gihansa.controlplane.sync.ConfigurationChangePublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Service
-@ConditionalOnProperty(name = "gateway.security.enabled", havingValue = "true")
 public final class AdminClientService {
     private final AdminClientRepository repository;
-    private final ApiKeyService apiKeys;
+    private final ApiKeyHasher apiKeys;
     private final SecureRandom random = new SecureRandom();
-    private final ClientPolicyService clientPolicies;
+    private final ConfigurationChangePublisher changes;
     private final TransactionalOperator transactions;
 
-    public AdminClientService(AdminClientRepository repository, ApiKeyService apiKeys,
-                              ClientPolicyService clientPolicies, TransactionalOperator transactions) {
+    public AdminClientService(AdminClientRepository repository, ApiKeyHasher apiKeys,
+                              ConfigurationChangePublisher changes, TransactionalOperator transactions) {
         this.repository = repository;
         this.apiKeys = apiKeys;
-        this.clientPolicies = clientPolicies;
+        this.changes = changes;
         this.transactions = transactions;
     }
 
@@ -36,16 +34,17 @@ public final class AdminClientService {
         UUID id = UUID.randomUUID();
         return repository.createClient(id, request).then(repository.upsertLimit(id, request.requestLimit()))
                 .then(repository.audit(actor, "CLIENT_CREATED", "CLIENT", id.toString(), requestId))
-                .then(repository.find(id)).as(transactions::transactional);
+                .then(repository.find(id)).as(transactions::transactional)
+                .flatMap(client -> changes.clientChanged(id).thenReturn(client));
     }
 
     public Mono<ClientView> update(UUID id, UpdateClientRequest request, String actor, String requestId) {
-        return repository.updateClient(id, request).then(repository.upsertLimit(id, request.requestLimit()))
-                .then(repository.audit(actor, "CLIENT_UPDATED", "CLIENT", id.toString(), requestId))
-                .as(transactions::transactional)
-                .then(repository.keys(id).flatMap(key -> apiKeys.evict(key.keyId())).then())
-                .then(clientPolicies.evict(id))
-                .then(repository.find(id));
+        return repository.keys(id).map(KeyView::keyId).collectList().flatMap(keyIds ->
+                repository.updateClient(id, request).then(repository.upsertLimit(id, request.requestLimit()))
+                        .then(repository.audit(actor, "CLIENT_UPDATED", "CLIENT", id.toString(), requestId))
+                        .as(transactions::transactional)
+                        .then(changes.clientAndCredentialsChanged(id, keyIds))
+                        .then(repository.find(id)));
     }
 
     public Mono<ClientView> find(UUID id) { return repository.find(id); }
@@ -56,16 +55,17 @@ public final class AdminClientService {
         String keyId = randomToken(12);
         String secret = randomToken(32);
         String raw = "gw_" + keyId + "." + secret;
-        return repository.createKey(keyId, clientId, apiKeys.hmac(secret), request.expiresAt())
+        return repository.createKey(keyId, clientId, apiKeys.hash(secret), request.expiresAt())
                 .then(repository.audit(actor, "KEY_CREATED", "API_KEY", keyId, requestId))
                 .as(transactions::transactional)
+                .then(changes.credentialChanged(keyId))
                 .thenReturn(new CreatedKey(keyId, raw, request.expiresAt()));
     }
 
     public Mono<Void> revoke(UUID clientId, String keyId, String actor, String requestId) {
         return repository.revokeKey(clientId, keyId)
                 .then(repository.audit(actor, "KEY_REVOKED", "API_KEY", keyId, requestId))
-                .as(transactions::transactional).then(apiKeys.evict(keyId));
+                .as(transactions::transactional).then(changes.credentialChanged(keyId));
     }
 
     private String randomToken(int bytes) {

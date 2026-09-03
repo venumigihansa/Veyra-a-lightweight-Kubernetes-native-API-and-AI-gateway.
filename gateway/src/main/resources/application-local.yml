@@ -5,38 +5,17 @@ spring:
     url: r2dbc:postgresql://localhost:5432/${POSTGRES_DB:gateway}
     username: ${POSTGRES_USER:gateway}
     password: ${POSTGRES_PASSWORD}
-  flyway:
-    url: jdbc:postgresql://localhost:5432/${POSTGRES_DB:gateway}
-    user: ${POSTGRES_USER:gateway}
-    password: ${POSTGRES_PASSWORD}
   data:
     redis:
       host: localhost
       port: 6379
       timeout: 2s
-  session:
-    timeout: 8h
-    redis:
-      namespace: gateway:session
   security:
     oauth2:
       resourceserver:
         jwt:
           issuer-uri: http://localhost:8180/realms/api-gateway
-      client:
-        registration:
-          keycloak:
-            provider: keycloak
-            client-id: gateway-browser
-            client-secret: ${KEYCLOAK_CLIENT_SECRET}
-            authorization-grant-type: authorization_code
-            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
-            scope: [openid, profile, email]
-        provider:
-          keycloak:
-            issuer-uri: http://localhost:8180/realms/api-gateway
 
 gateway:
   security:
     enabled: true
-    session-cookie-secure: false

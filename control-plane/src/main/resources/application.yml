@@ -4,3 +4,13 @@ server:
 spring:
   application:
     name: gateway-control-plane
+
+control-plane:
+  security:
+    enabled: ${CONTROL_PLANE_SECURITY_ENABLED:true}
+    issuer-uri: ${CONTROL_PLANE_ISSUER_URI:http://localhost:8180/realms/api-gateway}
+    audience: ${CONTROL_PLANE_AUDIENCE:api-gateway}
+    clock-skew: 60s
+    session-cookie-name: CONTROL_PLANE_SESSION
+    session-cookie-secure: true
+    api-key-pepper: ${GATEWAY_API_KEY_PEPPER:}

@@ -53,8 +53,7 @@ public final class DefaultGatewayPolicyEnforcer implements GatewayPolicyEnforcer
                 .flatMap(identity -> authorizer.authorize(identity, route.route().authentication())
                         .flatMap(decision -> decision.allowed() ? Mono.just(identity)
                                 : Mono.error(GatewayExceptions.forbidden())))
-                .flatMap(identity -> validateWebSocketOrigin(exchange, route, identity)
-                        .then(enforceIdentityLimit(exchange, route, identity))
+                .flatMap(identity -> enforceIdentityLimit(exchange, route, identity)
                         .then(acquireLease(exchange, route, identity)).thenReturn(identity));
     }
 
@@ -64,17 +63,6 @@ public final class DefaultGatewayPolicyEnforcer implements GatewayPolicyEnforcer
         }
         return leases.acquire(route, identity).doOnNext(lease -> exchange.getAttributes()
                 .put(WebSocketLeaseManager.LEASE_ATTRIBUTE, lease)).then();
-    }
-
-    private Mono<Void> validateWebSocketOrigin(ServerWebExchange exchange, ResolvedRoute route,
-                                               ClientIdentity identity) {
-        if (route.route().protocol() != GatewayProtocol.WEBSOCKET
-                || identity.credentialType() != com.gihansa.gateway.model.CredentialType.OIDC_SESSION) {
-            return Mono.empty();
-        }
-        String origin = exchange.getRequest().getHeaders().getOrigin();
-        return properties.allowedWebSocketOrigins().contains(origin) ? Mono.empty()
-                : Mono.error(GatewayExceptions.forbidden());
     }
 
     private Mono<Void> enforceIdentityLimit(ServerWebExchange exchange, ResolvedRoute route,

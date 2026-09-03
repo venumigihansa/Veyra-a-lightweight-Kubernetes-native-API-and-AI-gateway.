@@ -1,20 +1,18 @@
-package com.gihansa.gateway.admin;
+package com.gihansa.controlplane.admin;
 
-import static com.gihansa.gateway.admin.AdminModels.*;
+import static com.gihansa.controlplane.admin.AdminModels.*;
 
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Repository
-@ConditionalOnProperty(name = "gateway.security.enabled", havingValue = "true")
 public final class AdminClientRepository {
     private final DatabaseClient database;
 

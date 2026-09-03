@@ -1,13 +1,11 @@
-package com.gihansa.gateway.admin;
+package com.gihansa.controlplane.admin;
 
-import static com.gihansa.gateway.admin.AdminModels.*;
+import static com.gihansa.controlplane.admin.AdminModels.*;
 
 import java.security.Principal;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
-import com.gihansa.gateway.model.GatewayError;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ServerWebExchange;
@@ -16,7 +14,6 @@ import reactor.core.publisher.Mono;
 
 @RestController
 @RequestMapping("/internal/admin/clients")
-@ConditionalOnProperty(name = "gateway.security.enabled", havingValue = "true")
 public final class AdminClientController {
     private final AdminClientService service;
 
