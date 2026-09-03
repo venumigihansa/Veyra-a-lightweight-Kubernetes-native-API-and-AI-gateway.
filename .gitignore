@@ -4,6 +4,12 @@
 *.iml
 target/
 **/target/
+**/node_modules/
+**/dist/
+**/*.tsbuildinfo
+admin-ui/vite.config.js
+admin-ui/vite.config.d.ts
+deploy/helm/**/charts/
 *.log
 .env
 deploy/local/data/
