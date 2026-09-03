@@ -1,0 +1,18 @@
+FROM eclipse-temurin:25-jdk-alpine AS build
+WORKDIR /workspace
+COPY .mvn .mvn
+COPY mvnw pom.xml ./
+COPY gateway/pom.xml gateway/pom.xml
+COPY control-plane/pom.xml control-plane/pom.xml
+COPY services/orders-service/pom.xml services/orders-service/pom.xml
+COPY services/products-service/pom.xml services/products-service/pom.xml
+COPY gateway/src gateway/src
+RUN ./mvnw -pl gateway -DskipTests package
+
+FROM eclipse-temurin:25-jre-alpine
+RUN addgroup -S gateway && adduser -S -G gateway gateway
+WORKDIR /app
+COPY --from=build /workspace/gateway/target/gateway-*.jar app.jar
+USER gateway
+EXPOSE 8080
+ENTRYPOINT ["java","-XX:MaxRAMPercentage=75","-jar","/app/app.jar"]

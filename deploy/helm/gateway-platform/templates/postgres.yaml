@@ -1,0 +1,21 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: { name: gateway-postgres }
+spec:
+  instances: {{ .Values.postgres.instances }}
+  storage: { size: {{ .Values.postgres.storage }} }
+  bootstrap:
+    initdb:
+      database: gateway
+      owner: gateway
+      secret: { name: gateway-postgres-app }
+      postInitApplicationSQL:
+        - CREATE DATABASE keycloak OWNER gateway
+  monitoring: { enablePodMonitor: true }
+  {{- if .Values.postgres.backupBucket }}
+  backup:
+    barmanObjectStore:
+      destinationPath: "s3://{{ .Values.postgres.backupBucket }}/postgres"
+      s3Credentials:
+        inheritFromIAMRole: true
+  {{- end }}

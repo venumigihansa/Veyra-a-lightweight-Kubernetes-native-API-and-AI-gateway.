@@ -1,0 +1,9 @@
+dependencies:
+- name: redis
+  repository: oci://registry-1.docker.io/bitnamicharts
+  version: 22.0.7
+- name: keycloak
+  repository: oci://registry-1.docker.io/bitnamicharts
+  version: 25.2.0
+digest: sha256:6158f48ba30a2d49dc8287ed53262ec7455399f9891c4f97934badc444df11d1
+generated: "2026-09-04T01:04:12.07756+05:30"

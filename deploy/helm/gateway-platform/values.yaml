@@ -1,0 +1,49 @@
+global:
+  domain: gateway.example.com
+images:
+  registry: ghcr.io/gihansa
+gateway:
+  image: api-gateway
+  tag: latest
+  replicas: 2
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 10, cpuUtilization: 70 }
+controlPlane:
+  image: gateway-control-plane
+  tag: latest
+  replicas: 2
+adminUi:
+  image: gateway-admin-ui
+  tag: latest
+  replicas: 2
+postgres:
+  instances: 3
+  storage: 20Gi
+  backupBucket: ""
+redis:
+  enabled: true
+  fullnameOverride: gateway-redis
+  architecture: replication
+  auth: { enabled: true, existingSecret: gateway-runtime-secrets, existingSecretPasswordKey: redis-password }
+  sentinel: { enabled: true }
+keycloak:
+  enabled: true
+  fullnameOverride: gateway-keycloak
+  replicaCount: 2
+  auth: { existingSecret: gateway-runtime-secrets, passwordSecretKey: keycloak-admin-password }
+  postgresql: { enabled: false }
+  externalDatabase:
+    host: gateway-postgres-rw
+    port: 5432
+    user: gateway
+    database: keycloak
+    existingSecret: gateway-postgres-app
+    existingSecretPasswordKey: password
+secrets:
+  externalSecretStore: aws-secrets-manager
+  remoteKey: gateway/production
+ingress:
+  certificateArn: ""
+  scheme: internet-facing

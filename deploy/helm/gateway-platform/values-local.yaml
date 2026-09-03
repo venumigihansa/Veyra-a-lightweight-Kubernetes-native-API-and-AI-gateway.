@@ -1,0 +1,8 @@
+gateway: { replicas: 1, autoscaling: { enabled: false } }
+controlPlane: { replicas: 1 }
+adminUi: { replicas: 1 }
+postgres: { instances: 1, storage: 2Gi }
+redis:
+  architecture: standalone
+  sentinel: { enabled: false }
+keycloak: { replicaCount: 1 }

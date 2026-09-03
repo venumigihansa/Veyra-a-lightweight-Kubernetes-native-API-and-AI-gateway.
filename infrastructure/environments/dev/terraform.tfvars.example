@@ -1,0 +1,4 @@
+aws_region       = "ap-south-1"
+environment      = "dev"
+domain_name      = "gateway.example.com"
+route53_zone_id  = "Z0000000000000000000"

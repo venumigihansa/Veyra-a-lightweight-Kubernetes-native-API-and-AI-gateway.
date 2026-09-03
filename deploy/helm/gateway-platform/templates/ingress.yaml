@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gateway-platform
+  annotations:
+    alb.ingress.kubernetes.io/scheme: {{ .Values.ingress.scheme | quote }}
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/certificate-arn: {{ required "ingress.certificateArn is required" .Values.ingress.certificateArn | quote }}
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+spec:
+  ingressClassName: alb
+  rules:
+    - host: {{ .Values.global.domain }}
+      http:
+        paths:
+          - { path: /realms, pathType: Prefix, backend: { service: { name: gateway-keycloak, port: { name: http } } } }
+          - { path: /admin, pathType: Prefix, backend: { service: { name: admin-ui, port: { name: http } } } }
+          - { path: /api/v1, pathType: Prefix, backend: { service: { name: control-plane, port: { name: http } } } }
+          - { path: /internal/admin, pathType: Prefix, backend: { service: { name: control-plane, port: { name: http } } } }
+          - { path: /auth, pathType: Prefix, backend: { service: { name: control-plane, port: { name: http } } } }
+          - { path: /oauth2, pathType: Prefix, backend: { service: { name: control-plane, port: { name: http } } } }
+          - { path: /login, pathType: Prefix, backend: { service: { name: control-plane, port: { name: http } } } }
+          - { path: /, pathType: Prefix, backend: { service: { name: gateway, port: { name: http } } } }
