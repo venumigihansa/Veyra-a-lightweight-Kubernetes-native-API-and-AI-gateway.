@@ -1,0 +1,30 @@
+# Customer namespace and Service must already exist. No application workloads are deployed here.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: public-api, namespace: apps }
+spec:
+  gatewayClassName: minigateway
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes: { namespaces: { from: Same } }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: orders, namespace: apps }
+spec:
+  parentRefs: [{ name: public-api }]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /api/orders } }]
+      filters:
+        - type: URLRewrite
+          urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /orders } }
+      backendRefs: [{ name: orders, port: 8080, weight: 1 }]
+---
+apiVersion: configuration.minigateway.io/v1alpha1
+kind: MiniGatewayPolicy
+metadata: { name: orders-auth, namespace: apps }
+spec:
+  targetRef: { group: gateway.networking.k8s.io, kind: HTTPRoute, name: orders }
+  authentication: { mode: JWT, requiredScopes: [orders.read] }

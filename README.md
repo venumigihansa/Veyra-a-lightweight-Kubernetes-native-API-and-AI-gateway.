@@ -1,4 +1,4 @@
-# Gihansa Gateway
+# MiniGateway
 
 A Java 25, Spring WebFlux API and OpenAI gateway split into a request-serving data plane and a versioned
 management control plane.
