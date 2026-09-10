@@ -50,23 +50,40 @@ public final class HttpProxyClient implements ProxyClient {
             return Mono.error(GatewayExceptions.requestTooLarge(maximum));
         }
 
-        Flux<DataBuffer> body = RequestBodyLimiter.limit(exchange.getRequest().getBody(), maximum);
+        var validated = reactor.core.publisher.Sinks.<Void>empty();
+        if (contentLength <= 0 && !exchange.getRequest().getHeaders().containsHeader(HttpHeaders.TRANSFER_ENCODING))
+            validated.tryEmitEmpty();
+        Flux<DataBuffer> body = RequestBodyLimiter.limit(exchange.getRequest().getBody(), maximum)
+                .doOnComplete(() -> validated.tryEmitEmpty())
+                .doOnError(validated::tryEmitError)
+                .doOnCancel(() -> validated.tryEmitError(GatewayExceptions.badGateway(
+                        new IllegalStateException("Backend stopped consuming the request body"))));
         return clients.http(request.routeMatch()).method(exchange.getRequest().getMethod())
                 .uri(request.upstreamUri())
                 .headers(headers -> {
                     ProxyHeaders.copyAllowed(exchange.getRequest().getHeaders(), headers,
                             request.routeMatch().route().requestHeaders());
                     headers.remove(HttpHeaders.HOST);
+                    // Routing authority and connection destination are separate: preserve the
+                    // caller's HTTP authority, but always connect to the configured target URI.
+                    if (request.routeMatch().route().apiRule() != null) {
+                        String host = exchange.getRequest().getHeaders().getFirst(HttpHeaders.HOST);
+                        if (host != null) headers.set(HttpHeaders.HOST, host);
+                    }
                     headers.remove(HttpHeaders.CONTENT_LENGTH);
+                    GatewayApiFilters.headers(request.routeMatch().route(), "requestHeaderModifier", headers);
+                    if (request.routeMatch().route().apiRule() != null) for (var filter : request.routeMatch().route().apiRule().filters())
+                        if (filter.path("urlRewrite").has("hostname")) headers.set(HttpHeaders.HOST, filter.path("urlRewrite").path("hostname").asText());
                     addIdentityHeaders(request.identity(), headers);
                 })
                 .body(BodyInserters.fromDataBuffers(body))
-                .exchangeToMono(response -> {
+                .exchangeToMono(response -> validated.asMono().then(Mono.defer(() -> {
                     exchange.getResponse().setStatusCode(response.statusCode());
                     ProxyHeaders.copyAllowed(response.headers().asHttpHeaders(),
                             exchange.getResponse().getHeaders(), request.routeMatch().route().responseHeaders());
+                    GatewayApiFilters.headers(request.routeMatch().route(), "responseHeaderModifier", exchange.getResponse().getHeaders());
                     return exchange.getResponse().writeWith(response.bodyToFlux(DataBuffer.class));
-                })
+                })))
                 .timeout(request.routeMatch().service().responseTimeout())
                 .transformDeferred(CircuitBreakerOperator.of(circuitBreakers.forTarget(request.target())))
                 .doOnSuccess(ignored -> health.success(request.target().id()))

@@ -20,18 +20,20 @@ final class ProxyHeaders {
         source.forEach((name, values) -> {
             String normalized = name.toLowerCase(Locale.ROOT);
             if (!HOP_BY_HOP.contains(normalized) && !RESERVED.contains(normalized)
-                    && !connectionTokens(source).contains(normalized) && allowlist.contains(normalized)) {
+                    && !normalized.startsWith("x-authenticated-")
+                    && !normalized.equals("forwarded") && !normalized.startsWith("x-forwarded-")
+                    && !connectionTokens(source).contains(normalized) && (allowlist.contains("*") || allowlist.contains(normalized))) {
                 target.put(name, values);
             }
         });
     }
 
     private static Set<String> connectionTokens(HttpHeaders headers) {
-        String connection = headers.getFirst(HttpHeaders.CONNECTION);
-        if (connection == null) {
+        var connection = headers.getOrEmpty(HttpHeaders.CONNECTION);
+        if (connection.isEmpty()) {
             return Set.of();
         }
-        return java.util.Arrays.stream(connection.split(","))
+        return connection.stream().flatMap(value -> java.util.Arrays.stream(value.split(",")))
                 .map(value -> value.trim().toLowerCase(Locale.ROOT))
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }

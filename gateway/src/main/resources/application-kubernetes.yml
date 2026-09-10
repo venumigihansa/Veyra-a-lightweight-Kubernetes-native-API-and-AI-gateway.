@@ -1,0 +1,24 @@
+server:
+  port: 9091
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,gatewayReadiness
+gateway:
+  control-plane:
+    enabled: false
+  llm:
+    enabled: false
+  listeners: []
+  services: []
+  upstreams: []
+  targets: []
+  routes: []
+  authentication-policies: []
+  traffic-policies: []
+  policy-bindings: []
+minigateway:
+  kubernetes:
+    enabled: true

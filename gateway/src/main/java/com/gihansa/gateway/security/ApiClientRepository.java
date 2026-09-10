@@ -12,7 +12,7 @@ import reactor.core.publisher.Mono;
 
 @Repository
 @ConditionalOnProperty(name = "gateway.security.enabled", havingValue = "true")
-public final class ApiClientRepository {
+public class ApiClientRepository {
     private final DatabaseClient database;
 
     public ApiClientRepository(DatabaseClient database) {

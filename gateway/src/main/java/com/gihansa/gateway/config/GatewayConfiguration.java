@@ -23,7 +23,10 @@ public class GatewayConfiguration {
 
     @Bean
     GatewayConfigurationSnapshot gatewayConfigurationSnapshot(
-            GatewayProperties properties, GatewayConfigurationCompiler compiler) {
+            GatewayProperties properties, GatewayConfigurationCompiler compiler,
+            @org.springframework.beans.factory.annotation.Value("${minigateway.kubernetes.enabled:false}") boolean kubernetes) {
+        if (kubernetes) return new com.gihansa.gateway.kubernetes.GatewayApiCompiler().compile(
+                new com.gihansa.gateway.kubernetes.GatewayApiConfiguration("", java.util.List.of(), java.util.List.of()));
         return compiler.compile(properties);
     }
 

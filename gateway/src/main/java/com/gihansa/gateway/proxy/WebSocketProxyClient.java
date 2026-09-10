@@ -129,7 +129,7 @@ public final class WebSocketProxyClient implements ProxyClient {
                 .map(message -> copyMessage(downstream, message)));
 
         Mono<Void> expiry = expiry(request.identity()).then(downstream.close(CloseStatus.POLICY_VIOLATION));
-        Mono<Void> draining = drain.whenDraining().then(closeBoth(downstream, upstream,
+        Mono<Void> draining = Mono.firstWithSignal(drain.whenDraining(), drain.whenListenerRemoved(request.routeMatch().listener().id())).then(closeBoth(downstream, upstream,
                 new CloseStatus(1012, "Service restart")));
         return Mono.firstWithSignal(toUpstream, toDownstream, expiry, draining)
                 .then(Mono.defer(() -> closeBoth(downstream, upstream)))

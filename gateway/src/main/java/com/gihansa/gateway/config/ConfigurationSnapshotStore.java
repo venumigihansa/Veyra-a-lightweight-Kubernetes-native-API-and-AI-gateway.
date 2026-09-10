@@ -9,39 +9,40 @@ import com.gihansa.gateway.model.GatewayConfigurationSnapshot;
 import com.gihansa.gateway.proxy.UpstreamClientRegistry;
 
 public final class ConfigurationSnapshotStore {
-    private final AtomicReference<GatewayConfigurationSnapshot> current;
+    public record State(GatewayConfigurationSnapshot snapshot, long version, Instant updatedAt, boolean downloaded,
+                        com.gihansa.gateway.kubernetes.GatewayApiConfiguration listeners) {}
+    private final AtomicReference<State> current;
     private final UpstreamClientRegistry clients;
-    private final AtomicLong version = new AtomicLong(0);
-    private final AtomicReference<Instant> updatedAt = new AtomicReference<>(Instant.now());
-    private volatile boolean controlPlaneSnapshot;
 
     public ConfigurationSnapshotStore(GatewayConfigurationSnapshot initial, UpstreamClientRegistry clients) {
-        this.current = new AtomicReference<>(Objects.requireNonNull(initial, "initial"));
+        this.current = new AtomicReference<>(new State(Objects.requireNonNull(initial, "initial"), 0, Instant.now(), false, null));
         this.clients = Objects.requireNonNull(clients, "clients");
         clients.reconcile(initial);
     }
 
     public GatewayConfigurationSnapshot current() {
-        return current.get();
+        return current.get().snapshot();
     }
 
-    public void install(GatewayConfigurationSnapshot snapshot) {
-        install(version.incrementAndGet(), snapshot, false);
+    public synchronized void install(GatewayConfigurationSnapshot snapshot) {
+        install(current.get().version() + 1, snapshot, false);
     }
 
     public synchronized boolean install(long candidateVersion, GatewayConfigurationSnapshot snapshot,
                                         boolean fromControlPlane) {
-        if (candidateVersion <= version.get()) return false;
+        return install(candidateVersion, snapshot, fromControlPlane, null);
+    }
+    public synchronized boolean install(long candidateVersion, GatewayConfigurationSnapshot snapshot,
+                                        boolean fromControlPlane, com.gihansa.gateway.kubernetes.GatewayApiConfiguration listeners) {
+        if (candidateVersion <= current.get().version()) return false;
         GatewayConfigurationSnapshot candidate = Objects.requireNonNull(snapshot, "snapshot");
-        current.set(candidate);
-        version.set(candidateVersion);
-        updatedAt.set(Instant.now());
-        controlPlaneSnapshot = fromControlPlane;
         clients.reconcile(candidate);
+        current.set(new State(candidate, candidateVersion, Instant.now(), fromControlPlane, listeners));
         return true;
     }
 
-    public long version() { return version.get(); }
-    public Instant updatedAt() { return updatedAt.get(); }
-    public boolean hasControlPlaneSnapshot() { return controlPlaneSnapshot; }
+    public State state() { return current.get(); }
+    public long version() { return current.get().version(); }
+    public Instant updatedAt() { return current.get().updatedAt(); }
+    public boolean hasControlPlaneSnapshot() { return current.get().downloaded(); }
 }

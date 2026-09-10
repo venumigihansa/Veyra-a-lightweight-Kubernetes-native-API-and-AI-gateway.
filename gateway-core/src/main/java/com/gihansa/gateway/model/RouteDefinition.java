@@ -17,7 +17,16 @@ public record RouteDefinition(
         long maxRequestBytes,
         Set<String> requestHeaders,
         Set<String> responseHeaders,
-        List<String> subprotocols) {
+        List<String> subprotocols,
+        com.gihansa.gateway.kubernetes.GatewayApiConfiguration.Rule apiRule) {
+
+    public RouteDefinition(String id, Set<String> listenerIds, String serviceId, GatewayProtocol protocol,
+                           String pathPrefix, Set<HttpMethod> methods, boolean stripPrefix, int priority,
+                           long maxRequestBytes, Set<String> requestHeaders, Set<String> responseHeaders,
+                           List<String> subprotocols) {
+        this(id, listenerIds, serviceId, protocol, pathPrefix, methods, stripPrefix, priority,
+                maxRequestBytes, requestHeaders, responseHeaders, subprotocols, null);
+    }
 
     public RouteDefinition {
         listenerIds = listenerIds == null ? Set.of() : Set.copyOf(listenerIds);

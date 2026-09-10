@@ -12,6 +12,8 @@ public final class GatewayReadinessHealthIndicator implements ReactiveHealthIndi
     private final GatewayDrainManager drain;
     private final ConfigurationSnapshotStore snapshots;
     private final GatewayControlPlaneProperties controlPlane;
+    @org.springframework.beans.factory.annotation.Value("${minigateway.kubernetes.enabled:false}")
+    private boolean kubernetes;
 
     public GatewayReadinessHealthIndicator(GatewayDrainManager drain, ConfigurationSnapshotStore snapshots,
                                            GatewayControlPlaneProperties controlPlane) {
@@ -19,7 +21,7 @@ public final class GatewayReadinessHealthIndicator implements ReactiveHealthIndi
     }
 
     @Override public Mono<Health> health() {
-        boolean initialSnapshotMissing = controlPlane.enabled() && controlPlane.requireInitialSnapshot()
+        boolean initialSnapshotMissing = (kubernetes || controlPlane.enabled() && controlPlane.requireInitialSnapshot())
                 && !snapshots.hasControlPlaneSnapshot();
         if (!drain.acceptingTraffic() || initialSnapshotMissing)
             return Mono.just(Health.down().withDetail("draining", !drain.acceptingTraffic())

@@ -22,10 +22,17 @@ import reactor.core.publisher.Mono;
 public final class CompositeAuthenticator implements Authenticator {
     private final ApiKeyService apiKeys;
     private final GatewaySecurityProperties properties;
+    private final org.springframework.security.oauth2.jwt.ReactiveJwtDecoder decoder;
 
     public CompositeAuthenticator(ApiKeyService apiKeys, GatewaySecurityProperties properties) {
+        this(apiKeys, properties, null);
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    public CompositeAuthenticator(ApiKeyService apiKeys, GatewaySecurityProperties properties,
+                                  org.springframework.security.oauth2.jwt.ReactiveJwtDecoder decoder) {
         this.apiKeys = apiKeys;
         this.properties = properties;
+        this.decoder = decoder;
     }
 
     @Override
@@ -34,7 +41,11 @@ public final class CompositeAuthenticator implements Authenticator {
             return Mono.just(ClientIdentity.anonymous());
         }
         String apiKey = exchange.getRequest().getHeaders().getFirst(properties.apiKeyHeader());
-        Mono<ClientIdentity> jwt = exchange.getPrincipal()
+        String bearer = exchange.getRequest().getHeaders().getFirst("Authorization");
+        Mono<ClientIdentity> jwt = decoder != null && bearer != null && bearer.startsWith("Bearer ")
+                ? decoder.decode(bearer.substring(7)).flatMap(SecurityConfiguration.jwtAuthenticationConverter()::convert)
+                    .map(this::identity).onErrorMap(org.springframework.security.oauth2.jwt.JwtException.class, error -> GatewayExceptions.unauthorized())
+                : exchange.getPrincipal()
                 .ofType(JwtAuthenticationToken.class)
                 .filter(Authentication::isAuthenticated)
                 .map(this::identity);

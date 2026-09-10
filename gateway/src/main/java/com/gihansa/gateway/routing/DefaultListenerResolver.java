@@ -15,7 +15,9 @@ public final class DefaultListenerResolver implements ListenerResolver {
                 .filter(listener -> listener.port() == 0 || listener.port() == request.localPort())
                 .filter(listener -> listener.protocols().contains(request.protocol()))
                 .filter(listener -> listener.hostnames().stream().anyMatch(pattern -> matches(pattern, request.host())))
-                .sorted(java.util.Comparator.comparing(ListenerDefinition::id))
+                .sorted(java.util.Comparator.<ListenerDefinition>comparingInt(l -> l.hostnames().stream()
+                        .filter(h -> matches(h, request.host())).mapToInt(h -> "*".equals(h) ? 0 : h.startsWith("*.") ? h.length() : 10000 + h.length()).max().orElse(0))
+                        .reversed().thenComparing(ListenerDefinition::id))
                 .findFirst();
     }
 

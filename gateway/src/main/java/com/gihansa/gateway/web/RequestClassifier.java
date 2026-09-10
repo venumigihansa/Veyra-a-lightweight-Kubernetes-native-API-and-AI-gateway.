@@ -20,7 +20,10 @@ public final class RequestClassifier {
                 request.getURI().getHost(),
                 request.getLocalAddress() == null ? request.getURI().getPort() : request.getLocalAddress().getPort(),
                 request.getURI().getRawPath(),
-                request.getURI().getRawQuery());
+                request.getURI().getRawQuery(),
+                request.getHeaders().headerNames().stream().collect(java.util.stream.Collectors.toMap(
+                        name -> name.toLowerCase(java.util.Locale.ROOT), name -> request.getHeaders().getFirst(name), (a, b) -> a)),
+                request.getQueryParams().toSingleValueMap());
     }
 
     private boolean isValidWebSocketUpgrade(ServerWebExchange exchange) {

@@ -48,6 +48,8 @@ public final class GatewayWebHandler implements WebFilter {
     private final GatewayDrainManager drain;
     private final GatewayMetrics metrics;
     private final OpenAiProxyClient openAi;
+    @org.springframework.beans.factory.annotation.Value("${gateway.security.enabled:false}")
+    private boolean securityEnabled;
 
     public GatewayWebHandler(RouteResolver routeResolver,
                              List<ProxyClient> proxyClients,
@@ -96,16 +98,35 @@ public final class GatewayWebHandler implements WebFilter {
 
         return Mono.defer(() -> listenerResolver.resolve(context, snapshot)
                 .flatMap(listener -> routeResolver.resolve(context, listener, snapshot))
-                .map(route -> policyPipeline.execute(PolicyContext.create(routedExchange, route))
+                .map(route -> {
+                    if (route.route().apiRule() != null && (route.route().apiRule().blocked()
+                            || !securityEnabled && (route.policies().authentication().mode() != com.gihansa.gateway.model.AuthenticationMode.PUBLIC
+                            || !route.policies().traffic().isEmpty())))
+                        return Mono.<Void>error(GatewayExceptions.upstreamUnavailable());
+                    return policyPipeline.execute(PolicyContext.create(routedExchange, route))
                         .flatMap(policyContext -> {
                             routedExchange.getAttributes().put("gateway.route.id", route.route().id());
+                            if (route.route().apiRule() != null && route.route().apiRule().blocked()) {
+                                routedExchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR);
+                                return routedExchange.getResponse().setComplete();
+                            }
+                            if (com.gihansa.gateway.proxy.GatewayApiFilters.redirect(route.route(), routedExchange))
+                                return routedExchange.getResponse().setComplete();
+                            if (route.route().apiRule() != null && route.route().apiRule().backends().isEmpty()) {
+                                routedExchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR);
+                                return routedExchange.getResponse().setComplete();
+                            }
                             var target = targetSelector.select(route);
+                            if (target.errorStatus() != 0) {
+                                routedExchange.getResponse().setStatusCode(org.springframework.http.HttpStatusCode.valueOf(target.errorStatus()));
+                                return routedExchange.getResponse().setComplete();
+                            }
                             metrics.targetSelected(route.upstream().id(), target.id());
                             var uri = uriResolver.resolve(route.route(), target, context);
                             var request = new ProxyRequest(route, target, uri, policyContext.identity());
                             return openAi.supports(request) ? openAi.proxy(routedExchange, request)
                                     : proxyWithSafeRetry(routedExchange, context, request, protocol);
-                        }))
+                        }); })
                 .orElseGet(() -> Mono.error(GatewayExceptions.routeNotFound())))
                 .onErrorResume(failure -> errorHandler.write(routedExchange, failure, requestId))
                 .doFinally(signal -> {
@@ -121,7 +142,7 @@ public final class GatewayWebHandler implements WebFilter {
                                           ProxyRequest first,
                                           GatewayProtocol protocol) {
         Mono<Void> attempt = proxyClients.get(protocol).proxy(exchange, first);
-        if (protocol != GatewayProtocol.HTTP || !Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS)
+        if (first.routeMatch().route().apiRule() != null || protocol != GatewayProtocol.HTTP || !Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS)
                 .contains(exchange.getRequest().getMethod())) return attempt;
         return attempt.onErrorResume(failure -> {
             if (!(failure instanceof GatewayException gatewayFailure)

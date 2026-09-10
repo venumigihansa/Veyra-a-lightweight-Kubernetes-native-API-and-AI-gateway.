@@ -28,7 +28,7 @@ public final class WeightedRoundRobinTargetSelector implements TargetSelector {
         List<TargetDefinition> eligible = route.snapshot().targetsByUpstreamId()
                 .getOrDefault(route.upstream().id(), List.of()).stream()
                 .filter(TargetDefinition::enabled)
-                .filter(target -> health.isEligible(target.id()))
+                .filter(target -> route.route().apiRule() != null || health.isEligible(target.id()))
                 .filter(target -> !excludedTargetIds.contains(target.id()))
                 .toList();
         if (eligible.isEmpty()) {

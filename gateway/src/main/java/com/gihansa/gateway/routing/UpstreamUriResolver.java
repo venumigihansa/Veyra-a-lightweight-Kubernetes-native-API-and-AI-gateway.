@@ -13,8 +13,15 @@ public final class UpstreamUriResolver {
                 ? request.rawPath().substring(trimTrailingSlash(route.pathPrefix()).length())
                 : request.rawPath();
         String path = join(target.baseUri().getRawPath(), suffix);
+        if (route.apiRule() != null) {
+            for (var filter : route.apiRule().filters()) if (filter.has("urlRewrite"))
+                path = com.gihansa.gateway.proxy.GatewayApiFilters.rewritePath(route, path, filter.path("urlRewrite").path("path"));
+        }
         String authority = target.baseUri().getRawAuthority();
-        String value = target.baseUri().getScheme() + "://" + authority + path;
+        String scheme = target.baseUri().getScheme();
+        if (route.apiRule() != null && request.protocol() == com.gihansa.gateway.model.GatewayProtocol.WEBSOCKET)
+            scheme = "https".equals(scheme) ? "wss" : "ws";
+        String value = scheme + "://" + authority + path;
         if (request.rawQuery() != null && !request.rawQuery().isBlank()) {
             value += "?" + request.rawQuery();
         }

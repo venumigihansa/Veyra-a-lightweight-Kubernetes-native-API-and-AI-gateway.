@@ -23,6 +23,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="minigateway.kubernetes.enabled", havingValue="false", matchIfMissing=true)
 public final class ControlPlaneSnapshotPoller {
     private static final Logger log = LoggerFactory.getLogger(ControlPlaneSnapshotPoller.class);
     private static final String TOKEN_HEADER = "X-Gateway-Snapshot-Token";

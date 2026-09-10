@@ -26,6 +26,8 @@
 	</scm>
 
 	<dependencies>
+        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-flyway</artifactId></dependency>
+        <dependency><groupId>com.gihansa.gateway</groupId><artifactId>kubernetes-support</artifactId><version>${project.version}</version></dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-jackson</artifactId>

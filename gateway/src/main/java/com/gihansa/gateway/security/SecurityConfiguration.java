@@ -53,8 +53,8 @@ public class SecurityConfiguration {
                                 GatewayExceptions.unauthorized(), requestId(exchange)))
                         .accessDeniedHandler((exchange, failure) -> errors.write(exchange,
                                 GatewayExceptions.forbidden(), requestId(exchange))))
-                .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt
-                        .jwtDecoder(decoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
+                // Credentials are decoded after route resolution by CompositeAuthenticator.
+                // A stray/expired Bearer header must not turn a public route into a 401.
                 .build();
     }
 
@@ -63,7 +63,7 @@ public class SecurityConfiguration {
         return value == null ? java.util.UUID.randomUUID().toString() : value;
     }
 
-    private ReactiveJwtAuthenticationConverter jwtAuthenticationConverter() {
+    static ReactiveJwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter scopes = new JwtGrantedAuthoritiesConverter();
         ReactiveJwtAuthenticationConverter converter = new ReactiveJwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {

@@ -1,0 +1,24 @@
+server:
+  port: 9443
+  ssl:
+    enabled: true
+    certificate: ${CONTROLLER_TLS_CERT:/var/run/controller-tls/tls.crt}
+    certificate-private-key: ${CONTROLLER_TLS_KEY:/var/run/controller-tls/tls.key}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,controllerCache
+minigateway:
+  controller:
+    namespace: ${POD_NAMESPACE:minigateway}
+    identity: ${POD_NAME:local-controller}
+    image: ${GATEWAY_IMAGE:minigateway:dev}
+    snapshot-secret: ${GATEWAY_SNAPSHOT_SECRET}
