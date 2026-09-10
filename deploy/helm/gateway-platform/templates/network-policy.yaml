@@ -1,14 +1,30 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: { name: default-deny-ingress }
-spec: { podSelector: {}, policyTypes: [Ingress] }
+metadata: { name: minigateway-admin-ingress }
+spec:
+  podSelector: { matchLabels: { minigateway.io/installation: {{ .Release.Name | quote }} }, matchExpressions: [{ key: app, operator: In, values: [gateway, control-plane, admin-ui] }] }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ protocol: TCP, port: 8090 }, { protocol: TCP, port: 8080 }]
+{{- if .Values.kubernetes.enabled }}
+{{- if not .Values.kubernetes.network.apiServerCidrs }}{{ fail "Set kubernetes.network.apiServerCidrs to the cluster API endpoint CIDRs; controller egress must be explicitly permitted" }}{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: { name: allow-platform-traffic }
+metadata: { name: minigateway-controller }
 spec:
-  podSelector: { matchExpressions: [{ key: app, operator: In, values: [gateway, control-plane, admin-ui] }] }
-  policyTypes: [Ingress]
+  podSelector: { matchLabels: { app: minigateway-controller } }
+  policyTypes: [Ingress, Egress]
   ingress:
     - from:
         - namespaceSelector: {}
+          podSelector: { matchLabels: { app.kubernetes.io/component: proxy }, matchExpressions: [{ key: minigateway.io/gateway-uid, operator: Exists }] }
+      ports: [{ protocol: TCP, port: 9443 }]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+    {{- range .Values.kubernetes.network.apiServerCidrs }}
+    - to: [{ ipBlock: { cidr: {{ . | quote }} } }]
+      ports: [{ protocol: TCP, port: 443 }, { protocol: TCP, port: 6443 }]
+    {{- end }}
+{{- end }}

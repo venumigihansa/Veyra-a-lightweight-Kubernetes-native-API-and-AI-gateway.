@@ -1,0 +1,125 @@
+{{- if .Values.kubernetes.enabled }}
+{{- if ne .Values.kubernetes.gatewayApiVersion "v1.5.0" }}{{ fail "Only Gateway API v1.5.0 Standard is targeted" }}{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: minigateway-controller }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: {{ .Release.Name }}-controller }
+rules:
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    resourceNames: [gatewayclasses.gateway.networking.k8s.io, gateways.gateway.networking.k8s.io, httproutes.gateway.networking.k8s.io, referencegrants.gateway.networking.k8s.io]
+    verbs: [get]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses, gateways, httproutes, referencegrants]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses/status, gateways/status, httproutes/status]
+    verbs: [get, update, patch]
+  - apiGroups: [configuration.minigateway.io]
+    resources: [minigatewaypolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [configuration.minigateway.io]
+    resources: [minigatewaypolicies/status]
+    verbs: [update, patch]
+  - apiGroups: [""]
+    resources: [namespaces, pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [update, patch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [services, serviceaccounts, configmaps, secrets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, create, update, patch, delete]
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: {{ .Release.Name }}-controller }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ .Release.Name }}-controller }
+subjects: [{ kind: ServiceAccount, name: minigateway-controller, namespace: {{ .Release.Namespace }} }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: minigateway-leader }
+rules: [{ apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, create, update] }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: minigateway-leader }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: minigateway-leader }
+subjects: [{ kind: ServiceAccount, name: minigateway-controller, namespace: {{ .Release.Namespace }} }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: minigateway-controller }
+spec:
+  replicas: {{ .Values.kubernetes.controller.replicas }}
+  selector: { matchLabels: { app: minigateway-controller } }
+  template:
+    metadata: { labels: { app: minigateway-controller } }
+    spec:
+      serviceAccountName: minigateway-controller
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: controller
+          image: "{{ .Values.images.registry }}/{{ .Values.kubernetes.controller.image }}:{{ .Values.kubernetes.controller.tag }}"
+          ports: [{ name: https, containerPort: 9443 }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          env:
+            - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+            - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+            - { name: GATEWAY_IMAGE, value: "{{ .Values.images.registry }}/{{ .Values.gateway.image }}:{{ .Values.gateway.tag }}" }
+            - { name: GATEWAY_SNAPSHOT_SECRET, valueFrom: { secretKeyRef: { name: {{ .Values.kubernetes.controller.runtimeSecret }}, key: GATEWAY_SNAPSHOT_SECRET } } }
+            - { name: MINIGATEWAY_CONTROLLER_RUNTIME_SECRET, value: {{ .Values.kubernetes.controller.runtimeSecret | quote }} }
+            - { name: MINIGATEWAY_CONTROLLER_BACKEND_CIDRS, value: {{ join "," .Values.kubernetes.network.backendCidrs | quote }} }
+          resources: { requests: { cpu: 100m, memory: 384Mi }, limits: { memory: 1Gi } }
+          readinessProbe: { httpGet: { scheme: HTTPS, path: /actuator/health/readiness, port: https } }
+          livenessProbe: { httpGet: { scheme: HTTPS, path: /actuator/health/liveness, port: https }, initialDelaySeconds: 20 }
+          volumeMounts: [{ name: tls, mountPath: /var/run/controller-tls, readOnly: true }, { name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tls, secret: { secretName: minigateway-controller-tls } }, { name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: minigateway-controller }
+spec: { selector: { app: minigateway-controller }, ports: [{ name: https, port: 9443, targetPort: https }] }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: minigateway-controller }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: minigateway-controller } } }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata: { name: minigateway }
+spec: { controllerName: minigateway.io/gateway-controller }
+{{- if .Values.kubernetes.defaultGateway.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: {{ .Values.kubernetes.defaultGateway.name }} }
+spec:
+  gatewayClassName: minigateway
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes: { namespaces: { from: Same } }
+{{- end }}
+{{- end }}

@@ -1,0 +1,33 @@
+{{- if .Values.kubernetes.enabled }}
+{{- if .Values.kubernetes.controller.createPrivateCA }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: { name: minigateway-selfsigned }
+spec: { selfSigned: {} }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: minigateway-ca }
+spec:
+  isCA: true
+  commonName: minigateway-internal-ca
+  secretName: minigateway-ca
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { name: minigateway-selfsigned, kind: Issuer }
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: { name: minigateway-ca }
+spec: { ca: { secretName: minigateway-ca } }
+---
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: minigateway-controller }
+spec:
+  secretName: minigateway-controller-tls
+  dnsNames:
+    - minigateway-controller.{{ .Release.Namespace }}.svc
+    - minigateway-controller.{{ .Release.Namespace }}.svc.cluster.local
+  issuerRef: {{ toYaml .Values.kubernetes.controller.issuerRef | nindent 4 }}
+{{- end }}

@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: minigateway-admin }
+{{- if .Values.kubernetes.enabled }}
+{{- range .Values.kubernetes.adminNamespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: minigateway-admin, namespace: {{ . }} }
+rules:
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gateways, httproutes]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [configuration.minigateway.io]
+    resources: [minigatewaypolicies]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: minigateway-admin, namespace: {{ . }} }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: minigateway-admin }
+subjects: [{ kind: ServiceAccount, name: minigateway-admin, namespace: {{ $.Release.Namespace }} }]
+{{- end }}
+{{- end }}

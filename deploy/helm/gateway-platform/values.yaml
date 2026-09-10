@@ -1,5 +1,21 @@
 global:
   domain: gateway.example.com
+kubernetes:
+  enabled: true
+  gatewayApiVersion: v1.5.0
+  adminNamespaces: [minigateway]
+  defaultGateway: { enabled: true, name: public-api }
+  controller:
+    image: minigateway-controller
+    tag: dev
+    replicas: 2
+    runtimeSecret: minigateway-proxy-runtime
+    issuerRef: { name: minigateway-ca, kind: Issuer }
+    createPrivateCA: true
+  network:
+    backendCidrs: [10.0.0.0/8]
+    apiServerCidrs: []
+    publicIngressCidrs: [0.0.0.0/0]
 images:
   registry: ghcr.io/gihansa
 gateway:
@@ -45,5 +61,6 @@ secrets:
   externalSecretStore: aws-secrets-manager
   remoteKey: gateway/production
 ingress:
+  enabled: false
   certificateArn: ""
   scheme: internet-facing
