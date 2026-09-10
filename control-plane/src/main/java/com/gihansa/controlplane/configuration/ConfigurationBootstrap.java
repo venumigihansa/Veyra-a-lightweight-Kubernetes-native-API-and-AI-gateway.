@@ -11,6 +11,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="minigateway.kubernetes.enabled", havingValue="false", matchIfMissing=true)
 public final class ConfigurationBootstrap implements ApplicationRunner {
     private final ConfigurationVersionService configurations;
     private final ObjectMapper json;

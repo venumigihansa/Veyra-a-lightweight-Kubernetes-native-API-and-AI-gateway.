@@ -18,7 +18,9 @@ public final class AuthController {
     }
 
     @GetMapping("/csrf")
-    Mono<CsrfToken> csrf(Mono<CsrfToken> token) {
-        return token;
+    Mono<org.springframework.http.ResponseEntity<CsrfToken>> csrf(org.springframework.web.server.ServerWebExchange exchange) {
+        Mono<CsrfToken> token = exchange.getAttributeOrDefault(CsrfToken.class.getName(), Mono.empty());
+        return token.map(org.springframework.http.ResponseEntity::ok)
+                .defaultIfEmpty(org.springframework.http.ResponseEntity.noContent().build());
     }
 }

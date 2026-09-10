@@ -66,15 +66,17 @@ public class ControlPlaneSecurityConfiguration {
                 .csrf(value -> value.csrfTokenRepository(csrf)
                         .requireCsrfProtectionMatcher(sessionCsrfMatcher(properties.sessionCookieName())))
                 .authorizeExchange(authorize -> authorize
+                        .pathMatchers("/actuator/health/readiness", "/actuator/health/liveness").permitAll()
                         .pathMatchers("/oauth2/**", "/login/**", "/auth/csrf", "/internal/v1/snapshots/**").permitAll()
                         .pathMatchers("/auth/me").authenticated()
-                        .pathMatchers("/internal/admin/**", "/api/v1/configuration/**")
+                        .pathMatchers("/internal/admin/**", "/api/v1/configuration/**", "/api/v1/kubernetes/**")
                             .hasAuthority("SCOPE_gateway.admin")
                         .anyExchange().denyAll())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((exchange, failure) -> errors.unauthorized(exchange))
                         .accessDeniedHandler((exchange, failure) -> errors.forbidden(exchange)))
-                .oauth2Login(oauth -> {})
+                .oauth2Login(oauth -> oauth.authenticationSuccessHandler(
+                        new org.springframework.security.web.server.authentication.RedirectServerAuthenticationSuccessHandler("/admin/")))
                 .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt
                         .jwtDecoder(decoder).jwtAuthenticationConverter(jwtAuthenticationConverter())))
                 .logout(logout -> logout.logoutUrl("/auth/logout"))

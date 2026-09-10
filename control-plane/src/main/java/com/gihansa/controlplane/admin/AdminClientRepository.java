@@ -13,7 +13,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Repository
-public final class AdminClientRepository {
+public class AdminClientRepository {
     private final DatabaseClient database;
 
     public AdminClientRepository(DatabaseClient database) {

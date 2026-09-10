@@ -1,0 +1,30 @@
+minigateway:
+  kubernetes:
+    enabled: true
+spring:
+  data:
+    redis:
+      timeout: 2s
+  session:
+    timeout: 8h
+    redis:
+      namespace: control-plane:session
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            provider: keycloak
+            client-id: ${KEYCLOAK_BROWSER_CLIENT_ID:gateway-browser}
+            client-secret: ${KEYCLOAK_CLIENT_SECRET}
+            authorization-grant-type: authorization_code
+            # Explicit external address avoids trusting client-supplied forwarded headers.
+            redirect-uri: ${CONTROL_PLANE_PUBLIC_URL}/login/oauth2/code/keycloak
+            scope: [openid, profile, email]
+        provider:
+          keycloak:
+            issuer-uri: ${CONTROL_PLANE_ISSUER_URI}
+control-plane:
+  security:
+    enabled: true
+    session-cookie-secure: true

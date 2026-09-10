@@ -14,7 +14,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Repository
-public final class ConfigurationVersionRepository {
+public class ConfigurationVersionRepository {
     private final DatabaseClient database;
     private final ObjectMapper json;
 
