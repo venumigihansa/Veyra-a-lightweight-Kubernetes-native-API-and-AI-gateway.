@@ -1,22 +1,21 @@
 import { useEffect, useState } from 'react'
+import { KubernetesAdmin } from './KubernetesAdmin'
+import { request } from './api'
 
 type Version = { id: string; version: number | null; status: string; document: unknown; createdBy: string }
 type Client = { id: string; name: string; enabled: boolean; scopes: string[] }
 export function versionLabel(version: Version) { return `Version ${version.version ?? 'draft'}` }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const csrf = document.cookie.split('; ').find(value => value.startsWith('XSRF-TOKEN='))?.split('=')[1]
-  const response = await fetch(url, {
-    credentials: 'include',
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-XSRF-TOKEN': decodeURIComponent(csrf) } : {}), ...init?.headers }
-  })
-  if (response.status === 401) { window.location.assign('/oauth2/authorization/keycloak'); throw new Error('Login required') }
-  if (!response.ok) throw new Error(await response.text())
-  return response.status === 204 ? undefined as T : response.json()
+export function App() {
+  const [mode, setMode] = useState<boolean | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { request<{enabled:boolean}>('/api/v1/kubernetes/mode').then(value => setMode(value.enabled)).catch(e => setError(e.message)) }, [])
+  if (error) return <main role="alert">{error}</main>
+  if (mode === null) return <main>Loading configuration mode…</main>
+  return mode ? <KubernetesAdmin/> : <StandaloneAdmin/>
 }
 
-export function App() {
+function StandaloneAdmin() {
   const [versions, setVersions] = useState<Version[]>([])
   const [clients, setClients] = useState<Client[]>([])
   const [draft, setDraft] = useState<Version | null>(null)
@@ -59,7 +58,7 @@ export function App() {
   }
 
   return <main>
-    <header><div><p className="eyebrow">GIHANSA GATEWAY</p><h1>Control plane</h1></div><button onClick={createDraft}>New draft</button></header>
+    <header><div><p className="eyebrow">MINIGATEWAY</p><h1>Control plane</h1></div><button onClick={createDraft}>New draft</button></header>
     {message && <pre className="notice">{message}</pre>}
     <section><h2>Configuration versions</h2><div className="cards">{versions.map(version =>
       <button className="card" key={version.id} onClick={() => { setDraft(version); setText(JSON.stringify(version.document, null, 2)) }}>
